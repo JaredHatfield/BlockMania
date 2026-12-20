@@ -23,7 +23,7 @@ Choose any of three fixed shapes. Fill complete rows and columns on the 8×8 boa
 - **Adventure** cycles through 24 stages. Meet a point goal, or clear the lines containing stars. The counter shows how much remains. Each win uncovers part of a postcard. Press Select on Adventure to view it. After stage 24 the route loops.
 - **Puzzles** offers 366 deterministic puzzles. Set a shared puzzle number with Left and Right, or jump ten with L and R. No clock is required. Each player keeps completion stamps and one active puzzle run. Starting a different puzzle replaces that run.
 
-Each occupied square placed earns one point. A clear adds 20 × lines² × combo. The multiplier starts at one, rises to eight and resets after three placements without a clear. Emptying the board adds 500. Each mode saves its run and best after placement. Choose Players from pause to switch without losing a run. Restart requires confirmation.
+Each occupied square placed earns one point. A clear adds 20 × lines² × combo. The multiplier starts at one, rises to eight and resets after three placements without a clear. Emptying the board adds 500. Each mode saves its run and best after placement. Press Start and select **Change Mode** to choose another game for the current player, or **Switch Player** to return to the four slots. Both preserve the run. Restart requires confirmation.
 
 ![Records](screenshots/native/10_records.png) ![Name entry](screenshots/native/11_name.png) ![Adventure](screenshots/native/07_adventure.png)
 

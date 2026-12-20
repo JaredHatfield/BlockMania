@@ -250,6 +250,8 @@ static void board(void) {
   label(210, 20, "P", 4);
   digits(226, 20, player + 1, 4);
   digits(226, 32, G.score, 21);
+  rect(146, 0, 89, 11, 0);
+  label(151, 2, "START MENU", 4);
   label(154, 46, "BEST", 5);
   digits(226, 58, P.best, 4);
   rect(153, 70, 75, 1, 2);
@@ -456,20 +458,23 @@ static void draw(void) {
       const char *opts[] = {state == WON && mode == 1 ? "NEXT STAGE"
                             : state == PAUSE          ? "RESUME"
                                                       : "PLAY AGAIN",
-                            "PLAYERS", "HOW TO PLAY",
-                            muted ? "SOUND OFF" : "SOUND ON", "RESTART"};
-      for (int i = 0; i < (state == PAUSE ? 5 : 4); i++) {
-        int y = 47 + 20 * i;
+                            "SWITCH PLAYER",
+                            "CHANGE MODE",
+                            "HOW TO PLAY",
+                            muted ? "SOUND OFF" : "SOUND ON",
+                            "RESTART"};
+      for (int i = 0; i < (state == PAUSE ? 6 : 5); i++) {
+        int y = 45 + 17 * i;
         if (i == choice) {
-          panel(108, y - 5, 116, 17, 5);
+          panel(105, y - 5, 123, 17, 5);
           for (int j = -4; j <= 4; j++)
-            rect(114, y + 3 + j, 5 - (j < 0 ? -j : j), 1, 5);
+            rect(110, y + 3 + j, 5 - (j < 0 ? -j : j), 1, 5);
         }
-        label(126, y, opts[i], i == choice ? 5 : 4);
+        label(120, y, opts[i], i == choice ? 5 : 4);
       }
       if (state != PAUSE) {
-        label(114, 128, "BEST", 6);
-        digits(216, 128, P.best, 4);
+        label(114, 131, "BEST", 6);
+        digits(216, 131, P.best, 4);
       }
     }
   }
@@ -609,7 +614,7 @@ static void input(int k) {
     return;
   }
   if (state != PLAY) {
-    int count = state == PAUSE ? 5 : 4;
+    int count = state == PAUSE ? 6 : 5;
     choice = (choice + count + dy) % count;
     if (state == PAUSE && k & (START | B)) {
       state = PLAY;
@@ -623,10 +628,12 @@ static void input(int k) {
           start();
       } else if (choice == 1)
         state = PICK;
-      else if (choice == 2) {
+      else if (choice == 2)
+        state = MODE;
+      else if (choice == 3) {
         back = state;
         state = HELP;
-      } else if (choice == 4)
+      } else if (choice == 5)
         state = CONFIRM;
       else
         muted = !muted;
@@ -731,6 +738,8 @@ void play(void) {
     old = keys;
     if (error)
       error--;
+    if (flash && state == PLAY && (k & START))
+      flash = 0;
     if (flash) {
       flash--;
       if (flash == 0 && (state == WON || state == CARD))
