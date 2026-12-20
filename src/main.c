@@ -62,15 +62,39 @@ typedef struct {
 typedef struct {
   Profile modes[3];
   int stage, day;
-  uint8_t stamps[46];
+  uint8_t stamps[46], completed;
 } Player;
 static Player players[4];
 static int mode, day;
 static int state, player, tick, flash, error, back, choice, muted;
-enum { TITLE, PICK, PLAY, HELP, PAUSE, OVER, MODE, WON, CONFIRM };
+enum { TITLE, PICK, PLAY, HELP, PAUSE, OVER, MODE, WON, CONFIRM, CARD, EDIT };
 #define profile players[player]
 #define P profile.modes[mode]
 #define G P.run
+static char names[4][11], draft[11];
+static int cursor, length;
+static const char keyboard[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.- ?";
+static void name_save(int write) {
+  volatile uint8_t *ram = (volatile uint8_t *)0xe000000 + player * 2048 + 1200;
+  if (write)
+    ram[0] = 0;
+  for (int i = 0; i < 10; i++) {
+    if (write)
+      ram[i + 1] = names[player][i];
+    else {
+      uint8_t c = ram[i + 1];
+      names[player][i] = ram[0] == 0x4e && c >= 32 && c < 127 ? c : 0;
+    }
+  }
+  names[player][10] = 0;
+  if (write)
+    ram[0] = 0x4e;
+}
+static const char *display_name(int i) {
+  static const char *defaults[] = {"PLAYER 1", "PLAYER 2", "PLAYER 3",
+                                   "PLAYER 4"};
+  return names[i][0] ? names[i] : defaults[i];
+}
 static void transfer(int write) {
   volatile uint8_t *ram = (volatile uint8_t *)0xe000000 + player * 2048;
   uint8_t *data = (uint8_t *)&profile;
@@ -250,26 +274,61 @@ static void draw(void) {
     panel(59, 108, 122, 21, 2);
     centered(115, "PRESS START", tick & 32 ? 5 : 4);
     centered(145, version_label, 20);
+  } else if (state == CARD && !flash) {
+    copy_screen(postcard, frame);
+    for (int i = 0; i < 24; i++) {
+      int j = (i * 7 + 8) % 24;
+      if (i >= profile.completed) {
+        int x = j % 6 * 40, y = j / 6 * 40;
+        rect(x, y, 40, 40, 0);
+        rect(x + 1, y + 1, 38, 38, 1);
+        rect(x + 17, y + 17, 6, 6, 2);
+      }
+    }
+    panel(39, 136, 162, 20, 3);
+    label(48, 143, "HOMECOMING", 4);
+    digits(156, 143, profile.completed, 5);
+    label(156, 143, "/24", 5);
+  } else if (state == EDIT) {
+    panel(10, 6, 220, 148, 3);
+    centered(15, "PLAYER NAME", 5);
+    for (int i = 0; i < 10; i++)
+      rect(61 + i * 12, 45, 10, 2, i == length ? 5 : 3);
+    for (int i = 0; i < length; i++) {
+      char c[] = {draft[i], 0};
+      label(62 + i * 12, 34, c, 4);
+    }
+    for (int i = 0; i < 40; i++) {
+      int x = 26 + i % 10 * 20, y = 59 + i / 10 * 15;
+      if (cursor == i)
+        rect(x - 5, y - 3, 17, 13, 5);
+      char c[] = {keyboard[i], 0};
+      label(x, y, c, cursor == i ? 0 : 4);
+      if (i == 38)
+        rect(x, y + 6, 7, 1, cursor == i ? 0 : 6);
+    }
+    centered(121, "A TYPE   B DELETE", 6);
+    centered(136, "START SAVE  SELECT EXIT", 4);
   } else if (state == PICK) {
-    panel(11, 12, 218, 136, 3);
-    centered(21, "PLAYER RECORDS", 5);
-    label(24, 39, "SLOT", 20);
-    label(89, 39, "RUN", 20);
-    label(181, 39, "BEST", 20);
+    panel(3, 12, 234, 136, 3);
+    centered(21, "CLASSIC RECORDS", 5);
+    label(28, 39, "PLAYER", 20);
+    label(134, 39, "RUN", 20);
+    label(195, 39, "BEST", 20);
     for (int i = 0; i < 4; i++) {
       int y = 55 + i * 19;
       if (i == player)
-        rect(18, y - 4, 204, 15, 2);
-      tile(22, y - 4, i + 1);
-      digits(52, y, i + 1, 4);
-      digits(113, y,
+        rect(8, y - 4, 224, 15, 2);
+      tile(10, y - 4, i + 1);
+      label(28, y, display_name(i), i == player ? 5 : 4);
+      digits(159, y,
              players[i].modes[0].active ? players[i].modes[0].run.score : 0, 6);
-      digits(213, y, players[i].modes[0].best, 5);
+      digits(227, y, players[i].modes[0].best, 5);
     }
-    centered(132, "CLASSIC   A SELECT", 4);
+    centered(132, "A PLAY   SELECT RENAME", 4);
   } else if (state == MODE) {
     panel(16, 10, 208, 140, 3);
-    centered(19, "CHOOSE GAME", 5);
+    centered(19, display_name(player), 5);
     const char *names[] = {"CLASSIC", "ADVENTURE", "DAILY"};
     for (int i = 0; i < 3; i++) {
       int y = 39 + 20 * i;
@@ -297,6 +356,8 @@ static void draw(void) {
             6);
       digits(195, 104, goal(level()), 5);
     }
+    if (mode == 1)
+      centered(118, "SELECT POSTCARD", 20);
     if (mode == 2)
       centered(118,
                profile.stamps[(day - 1) / 8] & (1 << ((day - 1) % 8))
@@ -395,7 +456,36 @@ static void input(int k) {
     return;
   }
   int dy = !!(k & DOWN) - !!(k & UP), dx = !!(k & RIGHT) - !!(k & LEFT);
+  if (state == EDIT) {
+    cursor = (cursor / 10 + 4 + dy) % 4 * 10 + (cursor % 10 + 10 + dx) % 10;
+    if (k & SELECT) {
+      state = PICK;
+      return;
+    }
+    if (k & B && length)
+      draft[--length] = 0;
+    if (k & A && length < 10 && (cursor != 38 || length))
+      draft[length++] = keyboard[cursor];
+    if (k & START) {
+      while (length && draft[length - 1] == ' ')
+        length--;
+      for (int i = 0; i < 10; i++)
+        names[player][i] = i < length ? draft[i] : 0;
+      name_save(1);
+      state = PICK;
+    }
+    return;
+  }
   if (state == PICK) {
+    if (k & SELECT) {
+      length = cursor = 0;
+      while (length < 10 && names[player][length]) {
+        draft[length] = names[player][length];
+        length++;
+      }
+      state = EDIT;
+      return;
+    }
     player = (player + 4 + dy) % 4;
     if (k & B)
       state = TITLE;
@@ -406,10 +496,22 @@ static void input(int k) {
     }
     return;
   }
+  if (state == CARD) {
+    if (k & (SELECT | B | A | START))
+      state = back;
+    return;
+  }
   if (state == MODE) {
+    if (mode == 1 && k & SELECT) {
+      back = MODE;
+      state = CARD;
+      return;
+    }
     mode = (mode + 3 + dy) % 3;
     if (k & B)
       state = PICK;
+    if (mode == 2 && k & (L | R))
+      day = (day + 365 + (k & R ? 10 : -10)) % 366 + 1;
     if (mode == 2 && dx)
       day = (day + 366 + dx - 1) % 366 + 1;
     if (k & (A | START)) {
@@ -495,9 +597,13 @@ static void input(int k) {
       P.active = 0;
       state = WON;
       choice = 0;
-      if (mode == 1)
+      if (mode == 1) {
         profile.stage = (profile.stage + 1) % 24;
-      else
+        if (profile.completed < 24)
+          profile.completed++;
+        state = CARD;
+        back = WON;
+      } else
         profile.stamps[(day - 1) / 8] |= 1 << ((day - 1) % 8);
     } else if (!alive(&G)) {
       state = OVER;
@@ -521,8 +627,10 @@ void play(void) {
   REG(0x102) = 0x83;
   tick = flash = error = muted = mode = 0;
   state = TITLE;
-  for (player = 0; player < 4; player++)
+  for (player = 0; player < 4; player++) {
     transfer(0);
+    name_save(0);
+  }
   player = 0;
   day = 1;
   held = pending = 0;
@@ -547,6 +655,8 @@ void play(void) {
       error--;
     if (flash) {
       flash--;
+      if (flash == 0 && (state == WON || state == CARD))
+        sound(1985, 0x9700);
       if (flash == 13 || flash == 8 || flash == 3)
         sound(flash == 13 ? 1849 : flash == 8 ? 1881 : 1943, 0x9300);
     } else if (k) {

@@ -105,3 +105,52 @@ for slot in (2,3):
 assert memory()[:2048]==before[:2048]
 for i in (3,5,8):tap(i)
 capture('10_records')
+# Editing a full-length name leaves the score and game payload unchanged.
+for slot in (3,0,1,2):
+    base=slot*2048
+    old=memory()[base:base+1200]
+    tap(2)
+    for i in range(10):
+        tap(8)
+        tap(7)
+    if slot==3:capture('11_name')
+    tap(8)
+    tap(0)
+    tap(5)
+    tap(8)
+    tap(3)
+    assert memory()[base:base+1200]==old
+    assert memory()[base+1201:base+1211]==b'ABCDEFGHIK'
+    tap(5)
+core.retro_reset()
+run(n=75)
+tap(3)
+tap(2)
+tap(3)
+assert memory()[1201:1211]==b'ABCDEFGHIK'
+
+# Set up the last placement of stage 24 in isolated libretro SRAM.
+from struct import pack_into
+data=bytearray(memory()[:1008])
+assert len(data)==4+3*316+8+48
+offset=4+316
+data[offset:offset+316]=bytes(316)
+for col in range(7):
+    pack_into('<I',data,offset+4*col,7 if col<2 else 1)
+pack_into('<6I',data,offset+256,1,2,3,0,7,0)
+pack_into('<I',data,offset+312,1)
+pack_into('<I',data,952,23)
+data[1006]=23
+checksum=37
+for value in data[4:]:
+    checksum=(31*checksum+value)&65535
+pack_into('<H',data,1,checksum)
+c.memmove(core.retro_get_memory_data(0),bytes(data),len(data))
+core.retro_reset()
+run(n=75)
+for key in (3,8,5,8,8):tap(key)
+run(n=80)
+assert memory()[1006]==24
+capture('12_postcard')
+tap(8)
+capture('13_clear')

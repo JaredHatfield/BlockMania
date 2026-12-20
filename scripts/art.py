@@ -61,7 +61,7 @@ d.rectangle((14,29,34,32),0)
 d.rectangle((21,71,26,81),0)
 for x,y in [(132,76),(143,70),(118,81)]:
     d.line([(x-4,y-2),(x,y),(x+4,y-2)],0)
-emit('uint8_t','harbor',im.tobytes())
+background=im.tobytes(); emit('uint8_t','harbor',im.tobytes())
 for word,y,ramp in [('BLOCK',9,[4,14,5,31,30]),('MANIA',43,[4,25,24,23,22])]:
     mask=Image.new('1',im.size)
     m=ImageDraw.Draw(mask)
@@ -81,3 +81,24 @@ for word,y,ramp in [('BLOCK',9,[4,14,5,31,30]),('MANIA',43,[4,25,24,23,22])]:
             if mask.getpixel((x,y+j)):
                 d.point((x,y+j),21 if not mask.getpixel((x,y+j-1)) else ramp[j//6])
 emit('uint8_t','title',im.tobytes())
+
+# The Adventure postcard shows a cutter coming home at dusk.
+sea = Image.frombytes('P', im.size, bytes(background))
+d = ImageDraw.Draw(sea)
+d.line((102,18,102,111),0,3)
+d.polygon([(101,19),(77,21),(87,25),(77,30),(101,28)],7)
+d.polygon([(98,30),(45,92),(98,87)],14)
+d.polygon([(98,30),(60,84),(95,80)],4)
+d.polygon([(106,25),(154,92),(106,86)],4)
+d.polygon([(106,34),(142,86),(113,81)],12)
+for y in range(56,82,12):
+    d.line((107,y,106+(y-25)*5//7,y+4),14,2)
+d.polygon([(40,96),(78,100),(159,95),(141,111),(60,111)],0)
+d.line((48,100,94,103,150,99),7,2)
+for x in range(65,140,12):
+    d.rectangle((x,105,x+3,107),5)
+for i in range(49):
+    y=rng.randrange(112,149)
+    x=rng.randrange(35+y//3,176-y//3)
+    d.line((x,y,x+rng.randrange(4,18),y),rng.choice([0,1,11,17]))
+emit('uint8_t','postcard',sea.tobytes())
