@@ -132,8 +132,8 @@ static void transfer(int write) {
   }
 }
 static int level(void) { return mode == 2 ? puzzle : profile.stage + 1; }
-// Open each turn with a visible legal preview whenever possible.
-static void preview(void) {
+// Start a new game with a visible legal preview whenever possible.
+static void opening_preview(void) {
   if (!alive(&G))
     return;
   while (!possible(&G, G.hand[G.slot]))
@@ -166,7 +166,7 @@ static void start(void) {
   }
   if (mode == 2)
     profile.puzzle = puzzle;
-  preview();
+  opening_preview();
   P.active = 1;
   transfer(1);
   flash = error = 0;
@@ -246,6 +246,16 @@ static void board(void) {
           }
       }
     }
+  // Mark the anchor even if the visible corner of the shape is empty.
+  if (state == PLAY && !flash && (G.x + s->w > 8 || G.y + s->h > 8)) {
+    int x = 9 + 16 * G.x, y = 16 + 16 * G.y;
+    rect(x, y, 9, 2, 7);
+    rect(x, y, 2, 9, 7);
+    if (G.x + s->w > 8)
+      rect(137, y, 2, 15, 7);
+    if (G.y + s->h > 8)
+      rect(x, 144, 15, 2, 7);
+  }
   label(154, 20, "SCORE", 6);
   label(210, 20, "P", 4);
   digits(226, 20, player + 1, 4);
@@ -650,9 +660,9 @@ static void input(int k) {
     state = HELP;
     return;
   }
-  G.x += dx;
-  G.y += dy;
-  clamp(&G);
+  move_cursor(&G, dx, dy);
+  if (dx || dy || k & (B | L | R))
+    error = 0;
   if (k & (B | L | R))
     cycle(&G, k & L ? -1 : 1);
   if (k & A) {
@@ -689,8 +699,6 @@ static void input(int k) {
       choice = 0;
       P.active = 0;
     }
-    if (P.active)
-      preview();
     transfer(1);
   }
 }

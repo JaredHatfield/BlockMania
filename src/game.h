@@ -38,22 +38,19 @@ static int alive(Game *g) {
   return possible(g, g->hand[0]) || possible(g, g->hand[1]) ||
          possible(g, g->hand[2]);
 }
-static void clamp(Game *g) {
+// Only intentional movement changes the anchor, even after a larger piece
+// becomes selected at the right or bottom edge.
+static void move_cursor(Game *g, int dx, int dy) {
   const Shape *s = &shapes[g->hand[g->slot]];
-  if (g->x < 0)
-    g->x = 0;
-  if (g->y < 0)
-    g->y = 0;
-  if (g->x > 8 - s->w)
-    g->x = 8 - s->w;
-  if (g->y > 8 - s->h)
-    g->y = 8 - s->h;
+  if ((dx < 0 && g->x > 0) || (dx > 0 && g->x + s->w < 8))
+    g->x += dx;
+  if ((dy < 0 && g->y > 0) || (dy > 0 && g->y + s->h < 8))
+    g->y += dy;
 }
 static void cycle(Game *g, int dir) {
   do {
     g->slot = (g->slot + 3 + dir) % 3;
   } while (!g->hand[g->slot]);
-  clamp(g);
 }
 static int draw_piece(Game *g) {
   g->seed = g->seed * 1664525u + 1013904223u;
@@ -63,7 +60,6 @@ static void deal(Game *g) {
   for (int i = 0; i < 3; i++)
     g->hand[i] = draw_piece(g);
   g->slot = 0;
-  clamp(g);
 }
 static int place(Game *g) {
   int id = g->hand[g->slot];

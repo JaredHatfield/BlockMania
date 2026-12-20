@@ -89,6 +89,16 @@ static void verify_shapes(void) {
 }
 int main(void) {
   verify_shapes();
+  Game edge = {.hand = {1, 23, 25}, .x = 7, .y = 7};
+  assert(place(&edge) == 0 && edge.x == 7 && edge.y == 7);
+  for (int i = 0; i < 10; i++)
+    assert(place(&edge) == -1 && edge.score == 1);
+  move_cursor(&edge, 0, -1);
+  assert(edge.x == 7 && edge.y == 6);
+  cycle(&edge, 1);
+  assert(edge.x == 7 && edge.y == 6);
+  move_cursor(&edge, -1, 0);
+  assert(edge.x == 6 && edge.y == 6);
   int failed = 0;
   for (int mode = 1; mode <= 2; mode++)
     for (int l = 1; l <= (mode == 1 ? 24 : 366); l++)
@@ -132,6 +142,7 @@ int main(void) {
       Game expected = a;
       expected.hand[a.slot] = draw_piece(&expected);
       assert(place(&a) >= 0);
+      assert(a.x == expected.x && a.y == expected.y);
       assert(a.seed == expected.seed &&
              !memcmp(a.hand, expected.hand, sizeof a.hand));
     }

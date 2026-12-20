@@ -82,11 +82,35 @@ tap(8)
 assert len(audio)>10
 def field(offset):
     return int.from_bytes(memory()[offset:offset+4], 'little')
+# Drive the D-pad explicitly. The game never searches for a spot after a move.
+import re
+shapes=re.findall(r'\{(\d+),\s*(\d+),\s*"([01]*)"\}',Path('src/game.h').read_text())
+assert len(shapes)==30
+def navigate():
+    x,y=field(276),field(280)
+    w,h,mask=shapes[field(260+4*field(272))]
+    w,h=int(w),int(h)
+    board=[field(4+4*i) for i in range(64)]
+    def legal(a,b):
+        return a+w<=8 and b+h<=8 and all(
+            not board[8*(b+i//w)+a+i%w] for i,c in enumerate(mask) if c=='1')
+    if not legal(x,y):
+        before=memory()
+        for _ in range(4):tap(8)
+        assert memory()==before
+        navigate.blocked+=1
+    a,b=next((a,b) for b in range(9-h) for a in range(9-w) if legal(a,b))
+    for _ in range(abs(a-x)):tap(7 if a>x else 6)
+    for _ in range(abs(b-y)):tap(5 if b>y else 4)
+    tap(8)
+    run(n=55)
+    assert (field(276),field(280))==(a,b)
+navigate.blocked=0
 for _ in range(6):
     last=field(284)
-    tap(8)
-    run(n=45)
+    navigate()
     assert field(284)>last
+assert navigate.blocked>0
 assert field(312)==field(284)
 capture('03_gameplay_midgame')
 tap(2)
@@ -195,8 +219,7 @@ for _ in range(3):
     slot=field(272)
     tray=[field(260+4*i) for i in range(3)]
     seed=field(308)
-    tap(8)
-    run(n=60)
+    navigate()
     seed=(seed*1664525+1013904223)&0xffffffff
     tray[slot]=1+(seed>>12)%29
     assert field(308)==seed

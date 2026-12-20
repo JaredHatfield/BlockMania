@@ -17,7 +17,7 @@ Press Start and choose an empty slot with A. Use the D-pad and A to type a name 
 | Start | Pause or resume |
 | Select | Open instructions |
 
-Choose any of three fixed shapes. Fill complete rows and columns on the 8×8 board. Crossing lines disappear together and leave the other blocks in place. Each legal placement immediately draws a new piece into the used slot. The other two pieces stay put. A random draw can repeat a shape. The run ends when none fit. There is no timer. After placement, the preview moves to a nearby legal position.
+Choose any of three fixed shapes. Fill complete rows and columns on the 8×8 board. Crossing lines disappear together and leave the other blocks in place. Each legal placement immediately draws a new piece into the used slot. The other two pieces stay put. A random draw can repeat a shape. The run ends when none fit. There is no timer. After placement, the next piece stays anchored at the same square. Red marks show overlap or overhang. Move with the D-pad or change pieces to find a legal spot.
 
 - **Classic** tracks the current run and personal best side by side for all four players. Use Left or Right on Classic to choose an empty or patterned board for the next new run.
 - **Adventure** cycles through 24 stages. Meet a point goal, or clear the lines containing stars. The counter shows how much remains. Each win uncovers part of a postcard. Press Select on Adventure to view it. After stage 24 the route loops.
