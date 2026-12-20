@@ -96,7 +96,7 @@ for i in (3,5,8,5,8,5,8):tap(i)
 capture('07_adventure')
 assert memory()[2048]==188 and memory()[:2048]==before[:2048]
 for i in (3,5,8,8,4,7,8):tap(i)
-capture('08_daily')
+capture('08_puzzles')
 
 assert field(2048+4+316*2+312)==1
 for slot in (2,3):
@@ -154,3 +154,19 @@ assert memory()[1006]==24
 capture('12_postcard')
 tap(8)
 capture('13_clear')
+
+# Change the next Classic opening, then confirm restart from pause.
+for key in (5,8,8,7,8,3,4,8,8):tap(key)
+assert 0<sum(bool(field(4+i*4)) for i in range(64))<64
+assert field(284)==0
+capture('14_pattern')
+for _ in range(3):
+    slot=field(272)
+    tray=[field(260+4*i) for i in range(3)]
+    seed=field(308)
+    tap(8)
+    run(n=60)
+    seed=(seed*1664525+1013904223)&0xffffffff
+    tray[slot]=1+(seed>>12)%29
+    assert field(308)==seed
+    assert tray==[field(260+4*i) for i in range(3)]

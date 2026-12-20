@@ -12,9 +12,8 @@ static const Shape shapes[] = {
     {3, 2, "110011"},    {3, 2, "011110"},    {3, 3, "100100111"},
     {3, 3, "001001111"}, {3, 3, "111100100"}, {3, 3, "111001001"},
     {2, 3, "111111"},    {3, 2, "111111"},    {5, 1, "11111"},
-    {1, 5, "11111"},     {3, 3, "111111111"}, {3, 3, "010111010"},
-    {2, 2, "1001"},      {2, 2, "0110"},      {3, 3, "100010001"},
-    {3, 3, "001010100"}};
+    {1, 5, "11111"},     {3, 3, "111111111"}, {2, 3, "101110"},
+    {2, 3, "011101"},    {2, 3, "101101"},    {2, 3, "011110"}};
 typedef struct {
   int board[64], hand[3], slot, x, y, score, chain, miss, rows, cols, lines;
   unsigned seed;
@@ -56,11 +55,13 @@ static void cycle(Game *g, int dir) {
   } while (!g->hand[g->slot]);
   clamp(g);
 }
+static int draw_piece(Game *g) {
+  g->seed = g->seed * 1664525u + 1013904223u;
+  return 1 + (g->seed >> 12) % (sizeof shapes / sizeof *shapes - 1);
+}
 static void deal(Game *g) {
-  for (int i = 0; i < 3; i++) {
-    g->seed = g->seed * 1664525u + 1013904223u;
-    g->hand[i] = 1 + (g->seed >> 12) % (sizeof shapes / sizeof *shapes - 1);
-  }
+  for (int i = 0; i < 3; i++)
+    g->hand[i] = draw_piece(g);
   g->slot = 0;
   clamp(g);
 }
@@ -103,33 +104,86 @@ static int place(Game *g) {
     g->score += 20 * n * n * g->chain + (!left ? 500 : 0);
   } else if (++g->miss >= 3)
     g->chain = 0;
-  g->hand[g->slot] = 0;
-  if (g->hand[0] + g->hand[1] + g->hand[2])
-    cycle(g, 1);
-  else
-    deal(g);
+  g->hand[g->slot] = draw_piece(g);
+  cycle(g, 1);
   return n;
 }
-static int goal(int l) {
+// One byte per row. Bit zero is the left edge. Keep a gap in every line.
+static const uint8_t layouts[24][8] = {
+    {0, 0, 0, 0, 0x81, 0xc3, 0xe7, 0xe7},
+    {0, 0x18, 0x3c, 0x18, 0, 0x81, 0xc3, 0xc3},
+    {0x07, 0x03, 0x01, 0, 0, 0x80, 0xc0, 0xf8},
+    {0, 0x66, 0xe7, 0x7e, 0x3c, 0x18, 0, 0},
+    {0x81, 0xc3, 0xe7, 0, 0, 0x18, 0x3c, 0x7e},
+    {0x18, 0x18, 0x7e, 0x3c, 0x3c, 0x66, 0x42, 0},
+    {0x0f, 0x07, 0x03, 0x01, 0x80, 0xc0, 0xe0, 0xf0},
+    {0, 0x3c, 0x66, 0x42, 0x42, 0x66, 0x3c, 0},
+    {0x18, 0x18, 0x18, 0, 0xe7, 0x7e, 0x3c, 0},
+    {0xc3, 0x81, 0x18, 0x3c, 0x3c, 0x18, 0x81, 0xc3},
+    {0, 0x03, 0x07, 0x0f, 0x1f, 0, 0xc0, 0xe0},
+    {0x81, 0x81, 0xa5, 0xe7, 0x7e, 0x3c, 0, 0},
+    {0x3c, 0x3c, 0x18, 0, 0x81, 0x99, 0xbd, 0xe7},
+    {0, 0x7e, 0x66, 0x06, 0x60, 0x66, 0x7e, 0},
+    {0x0e, 0x0e, 0, 0xf8, 0xf8, 0, 0x07, 0x07},
+    {0x18, 0x3c, 0x66, 0xc3, 0xc3, 0x66, 0x3c, 0x18},
+    {0x81, 0xc3, 0x66, 0x3c, 0, 0x3c, 0x66, 0xc3},
+    {0xc3, 0xc3, 0, 0x7e, 0x7e, 0, 0xc3, 0xc3},
+    {0xf0, 0xf0, 0x30, 0x33, 0xcc, 0x0c, 0x0f, 0x0f},
+    {0x18, 0x18, 0x5a, 0x7e, 0, 0x81, 0xc3, 0x7e},
+    {0x7c, 0x7c, 0, 0x07, 0xe0, 0, 0x3e, 0x3e},
+    {0x66, 0xe7, 0x81, 0, 0x3c, 0x3c, 0x66, 0xe7},
+    {0xc3, 0x81, 0x3c, 0x7e, 0x7e, 0x3c, 0x81, 0xc3},
+    {0, 0x42, 0x66, 0xe7, 0xbd, 0x7e, 0x3c, 0x18}};
+static int objective(int mode, int l) {
+  return mode == 1 ? (l % 2 ? 2 : 0) : l % 3;
+}
+static int goal(int mode, int l) {
+  if (mode == 1)
+    return l % 2 ? 60 + 10 * l : 2 + l / 4;
   return l % 3 == 1 ? 3 + l % 9 : l % 3 == 2 ? 150 + 20 * (l % 24) : 2 + l % 8;
 }
-static int remaining(Game *g, int l) {
-  if (l % 3 == 1)
-    return goal(l) - g->lines;
-  if (l % 3 == 2)
-    return goal(l) - g->score;
+static int remaining(Game *g, int mode, int l) {
+  if (objective(mode, l) == 1)
+    return goal(mode, l) - g->lines;
+  if (objective(mode, l) == 2)
+    return goal(mode, l) - g->score;
   int stars = 0;
   for (int i = 0; i < 64; i++)
     stars += g->board[i] == 7;
   return stars;
 }
+static void pattern(Game *g, int index, int flip, int stars) {
+  int cells[64], count = 0;
+  for (int y = 0; y < 8; y++)
+    for (int x = 0; x < 8; x++) {
+      if (!(layouts[index][y] & (1 << x)))
+        continue;
+      int pos = (flip & 1 ? x * 8 + y : y * 8 + x) ^ (flip & 2 ? 7 : 0) ^
+                (flip & 4 ? 56 : 0);
+      cells[count++] = pos;
+      g->board[pos] = 1 + (index + y / 2 + x / 4) % 6;
+    }
+  for (int i = 0; i < stars; i++)
+    g->board[cells[(2 * i + 1) * count / (2 * stars)]] = 7;
+}
+// Choose a tested piece stream for each opening. Unlisted offsets are zero.
+static const uint8_t offsets[2][366] = {
+    {[8] = 1, [18] = 1, [20] = 1, [22] = 1},
+    {[22] = 6,  [44] = 2,  [57] = 1,  [66] = 1,  [68] = 1,  [70] = 3,
+     [88] = 1,  [89] = 1,  [92] = 3,  [94] = 1,  [118] = 3, [119] = 1,
+     [140] = 1, [142] = 1, [143] = 1, [156] = 1, [157] = 1, [164] = 1,
+     [167] = 1, [181] = 1, [188] = 1, [205] = 1, [207] = 1, [228] = 1,
+     [229] = 2, [255] = 1, [257] = 1, [280] = 1, [293] = 1, [296] = 1,
+     [306] = 1, [310] = 2, [327] = 1, [358] = 2},
+};
 static void challenge(Game *g, int mode, int l) {
-  g->seed = l * 18257u + mode * 371u;
-  for (int i = 0; i < (l % 3 ? 3 + l % 6 : goal(l)); i++) {
-    int j = (i * 29 + l * 5) % 64;
-    g->board[j] = l % 3 ? 1 + i % 6 : 7;
-  }
+  g->seed = l * 18257u + mode * 371u + offsets[mode - 1][l - 1] * 7919u;
+  pattern(g, (l - 1) % 24, mode == 1 ? 0 : (l - 1) / 24 % 8,
+          objective(mode, l) ? 0 : goal(mode, l));
   deal(g);
-  if (!alive(g))
-    g->hand[0] = 1;
+  if (mode == 1 && l == 1) {
+    g->hand[0] = 6;
+    g->hand[1] = 4;
+    g->hand[2] = 7;
+  }
 }

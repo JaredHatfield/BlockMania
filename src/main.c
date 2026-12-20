@@ -61,11 +61,11 @@ typedef struct {
 } Profile;
 typedef struct {
   Profile modes[3];
-  int stage, day;
-  uint8_t stamps[46], completed;
+  int stage, puzzle;
+  uint8_t stamps[46], completed, patterned;
 } Player;
 static Player players[4];
-static int mode, day;
+static int mode, puzzle;
 static int state, player, tick, flash, error, back, choice, muted;
 enum { TITLE, PICK, PLAY, HELP, PAUSE, OVER, MODE, WON, CONFIRM, CARD, EDIT };
 #define profile players[player]
@@ -119,7 +119,7 @@ static void transfer(int write) {
       data[i] = 0;
   }
 }
-static int level(void) { return mode == 2 ? day : profile.stage + 1; }
+static int level(void) { return mode == 2 ? puzzle : profile.stage + 1; }
 // Open each turn with a visible legal preview whenever possible.
 static void preview(void) {
   if (!alive(&G))
@@ -144,10 +144,16 @@ static void start(void) {
   G.x = G.y = 3;
   if (mode)
     challenge(&G, mode, level());
-  else
+  else {
+    if (profile.patterned)
+      pattern(&G, (G.seed >> 8) % 24, G.seed % 8, 0);
     deal(&G);
+    for (int i = 0; i < 3; i++)
+      if (!possible(&G, G.hand[i]))
+        G.hand[i] = i + 1;
+  }
   if (mode == 2)
-    profile.day = day;
+    profile.puzzle = puzzle;
   preview();
   P.active = 1;
   transfer(1);
@@ -236,11 +242,12 @@ static void board(void) {
   digits(226, 58, P.best, 4);
   rect(153, 70, 75, 1, 2);
   label(154, 76,
-        !mode || level() % 3 == 1 ? "LINES"
-        : level() % 3 == 2        ? "POINTS"
-                                  : "STARS",
+        !mode || objective(mode, level()) == 1 ? "LINES"
+        : objective(mode, level()) == 2        ? "POINTS"
+                                               : "STARS",
         20);
-  digits(227, 76, mode && state != WON ? remaining(&G, level()) : G.lines, 4);
+  digits(227, 76, mode && state != WON ? remaining(&G, mode, level()) : G.lines,
+         4);
   label(154, 89,
         error     ? "BLOCKED"
         : G.chain ? "COMBO"
@@ -329,7 +336,7 @@ static void draw(void) {
   } else if (state == MODE) {
     panel(16, 10, 208, 140, 3);
     centered(19, display_name(player), 5);
-    const char *names[] = {"CLASSIC", "ADVENTURE", "DAILY"};
+    const char *names[] = {"CLASSIC", "ADVENTURE", "PUZZLES"};
     for (int i = 0; i < 3; i++) {
       int y = 39 + 20 * i;
       if (i == mode)
@@ -342,38 +349,39 @@ static void draw(void) {
         digits(205, y, profile.stage + 1, 6);
       }
       if (i == 2) {
-        label(133, y, "DAY", 20);
-        digits(205, y, day, 6);
+        label(133, y, "NO", 20);
+        digits(205, y, puzzle, 6);
       }
     }
-    if (!mode)
-      centered(104, "ENDLESS SCORE ATTACK", 6);
-    else {
+    if (!mode) {
+      centered(104, profile.patterned ? "PATTERN START" : "EMPTY START", 6);
+      centered(118, "LEFT RIGHT TO SET", 20);
+    } else {
       label(44, 104,
-            level() % 3 == 1   ? "CLEAR LINES"
-            : level() % 3 == 2 ? "EARN POINTS"
-                               : "CLEAR STARS",
+            objective(mode, level()) == 1   ? "CLEAR LINES"
+            : objective(mode, level()) == 2 ? "EARN POINTS"
+                                            : "CLEAR STARS",
             6);
-      digits(195, 104, goal(level()), 5);
+      digits(195, 104, goal(mode, level()), 5);
     }
     if (mode == 1)
       centered(118, "SELECT POSTCARD", 20);
     if (mode == 2)
       centered(118,
-               profile.stamps[(day - 1) / 8] & (1 << ((day - 1) % 8))
-                   ? "DAY COMPLETE"
-                   : "LEFT RIGHT SET DAY",
+               profile.stamps[(puzzle - 1) / 8] & (1 << ((puzzle - 1) % 8))
+                   ? "PUZZLE COMPLETE"
+                   : "LEFT RIGHT TO PICK",
                20);
     centered(133,
-             P.active && (mode != 2 || profile.day == day) ? "A RESUME"
-                                                           : "A START",
+             P.active && (mode != 2 || profile.puzzle == puzzle) ? "A RESUME"
+                                                                 : "A START",
              4);
   } else if (state == HELP) {
     panel(9, 8, 222, 144, 3);
     centered(18, "HOW TO PLAY", 5);
     centered(35, "D PAD MOVE    A PLACE", 4);
     centered(47, "B OR L R CHANGE PIECE", 6);
-    centered(65, "USE ALL THREE TO REFILL", 4);
+    centered(65, "EACH SLOT REFILLS AT ONCE", 4);
     centered(77, "FILL ROWS OR COLUMNS", 4);
     centered(89, "CLEAR AGAIN WITHIN THREE", 4);
     centered(101, "MOVES TO KEEP A COMBO", 4);
@@ -398,7 +406,7 @@ static void draw(void) {
       label(119, 22,
             mode == 0   ? "CLASSIC"
             : mode == 1 ? "ADVENTURE"
-                        : "DAILY",
+                        : "PUZZLES",
             4);
       label(202, 22, "P", 6);
       digits(218, 22, player + 1, 6);
@@ -492,7 +500,7 @@ static void input(int k) {
     if (k & (A | START)) {
       state = MODE;
       mode = 0;
-      day = profile.day ? profile.day : 1;
+      puzzle = profile.puzzle ? profile.puzzle : 1;
     }
     return;
   }
@@ -510,12 +518,16 @@ static void input(int k) {
     mode = (mode + 3 + dy) % 3;
     if (k & B)
       state = PICK;
+    if (!mode && dx) {
+      profile.patterned = !profile.patterned;
+      transfer(1);
+    }
     if (mode == 2 && k & (L | R))
-      day = (day + 365 + (k & R ? 10 : -10)) % 366 + 1;
+      puzzle = (puzzle + 365 + (k & R ? 10 : -10)) % 366 + 1;
     if (mode == 2 && dx)
-      day = (day + 366 + dx - 1) % 366 + 1;
+      puzzle = (puzzle + 366 + dx - 1) % 366 + 1;
     if (k & (A | START)) {
-      if (!P.active || (mode == 2 && day != profile.day))
+      if (!P.active || (mode == 2 && puzzle != profile.puzzle))
         start();
       else {
         state = PLAY;
@@ -593,7 +605,7 @@ static void input(int k) {
       REG(0x78) = n ? 0x7300 : 0x4100;
       REG(0x7c) = n ? 0x8034 : 0x8052;
     }
-    if (mode && remaining(&G, level()) <= 0) {
+    if (mode && remaining(&G, mode, level()) <= 0) {
       P.active = 0;
       state = WON;
       choice = 0;
@@ -604,7 +616,7 @@ static void input(int k) {
         state = CARD;
         back = WON;
       } else
-        profile.stamps[(day - 1) / 8] |= 1 << ((day - 1) % 8);
+        profile.stamps[(puzzle - 1) / 8] |= 1 << ((puzzle - 1) % 8);
     } else if (!alive(&G)) {
       state = OVER;
       choice = 0;
@@ -629,10 +641,16 @@ void play(void) {
   state = TITLE;
   for (player = 0; player < 4; player++) {
     transfer(0);
+    // Abandon incompatible prototype trays without losing names or records.
+    for (int m = 0; m < 3; m++)
+      for (int j = 0; j < 3; j++)
+        if ((unsigned)profile.modes[m].run.hand[j] >=
+            sizeof shapes / sizeof *shapes)
+          profile.modes[m].active = 0;
     name_save(0);
   }
   player = 0;
-  day = 1;
+  puzzle = 1;
   held = pending = 0;
   int old = 0, repeat = 0, page = 0;
   for (;;) {

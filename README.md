@@ -17,11 +17,11 @@ Press Start, choose a slot, then press A. On the records screen, Select edits a 
 | Start | Pause or resume |
 | Select | Open instructions |
 
-Choose any of three fixed shapes. Fill complete rows and columns on the 8×8 board. Crossing lines disappear together and leave the other blocks in place. Use all three shapes for a fresh deal. The run ends when none fit. There is no timer. After placement, the preview moves to a nearby legal position.
+Choose any of three fixed shapes. Fill complete rows and columns on the 8×8 board. Crossing lines disappear together and leave the other blocks in place. Each legal placement immediately draws a new piece into the used slot. The other two pieces stay put. A random draw can repeat a shape. The run ends when none fit. There is no timer. After placement, the preview moves to a nearby legal position.
 
-- **Classic** tracks the current run and personal best side by side for all four players.
-- **Adventure** cycles through 24 stages. Meet a line or point goal, or clear the lines containing stars. The counter shows how much remains. Each win uncovers part of a postcard. Press Select on Adventure to view it. After stage 24 the route loops.
-- **Daily** offers 366 deterministic puzzles. Set a shared day number with Left and Right, or jump ten with L and R. No clock is required. Each player keeps completion stamps and one active Daily run. Starting a different day replaces that run.
+- **Classic** tracks the current run and personal best side by side for all four players. Use Left or Right on Classic to choose an empty or patterned board for the next new run.
+- **Adventure** cycles through 24 stages. Meet a point goal, or clear the lines containing stars. The counter shows how much remains. Each win uncovers part of a postcard. Press Select on Adventure to view it. After stage 24 the route loops.
+- **Puzzles** offers 366 deterministic puzzles. Set a shared puzzle number with Left and Right, or jump ten with L and R. No clock is required. Each player keeps completion stamps and one active puzzle run. Starting a different puzzle replaces that run.
 
 Each occupied square placed earns one point. A clear adds 20 × lines² × combo. The multiplier starts at one, rises to eight and resets after three placements without a clear. Emptying the board adds 500. Each mode saves its run and best after placement. Choose Players from pause to switch without losing a run. Restart requires confirmation.
 
@@ -30,6 +30,10 @@ Each occupied square placed earns one point. A clear adds 20 × lines² × combo
 ## Design and implementation
 
 The [publisher overview](https://www.blockblast.com/) and [store description](https://apps.apple.com/us/app/block-blast/id1617391485) describe the 8×8 line puzzle, endless play, progressive adventures and daily challenges. [Player reports](https://tricksvile.com/block-blast/) describe three-piece deals and uncertainty around scoring. BlockMania uses its own scoring, piece distribution, stages, art and sound. It runs offline with local records.
+
+Opening patterns follow [reports of both empty and prefilled starts](https://www.reddit.com/r/blockblast/comments/1ev07g2/android_vs_iphone_classic_mode/). Adventure uses [score and collection objectives](https://www.funconomy.com/post/block-blast-success-formula). The [29 fixed orientations](https://blockblastonline.me/block-blast-shapes/) cover bars, rectangles, squares, two corner sizes, T pieces and zigzags. The immediate refill rule is specific to this cartridge. Adventure and Puzzles use reproducible random streams.
+
+The target is an ARM7TDMI GBA with SRAM save support. [GBATEK](https://www.akkit.org/info/gbatek.htm) describes the byte-wide SRAM bus and optional cartridge clock. BlockMania uses no cartridge clock. Before release, check the boot logo, stereo sound, button repeat and persistent saves after a power cycle on physical hardware.
 
 The cartridge follows the Minerite project structure. The implementation plan separates rules and challenge generation in `src/game.h`, controls, bytewise SRAM, PSG sound and Mode 4 drawing in `src/main.c`, and indexed art generation in `scripts/art.py`. The ARM entry point and linker script keep assets in ROM and mutable state in EWRAM. Each slot reserves 2048 bytes. Version 1 stores a checksummed payload at byte 4 and a separate name record at byte 1200.
 

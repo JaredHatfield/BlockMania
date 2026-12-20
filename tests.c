@@ -7,6 +7,16 @@ static int solve(int mode, int l) {
   for (int trial = 0; trial < 120; trial++) {
     Game a = {0};
     challenge(&a, mode, l);
+    for (int i = 0; i < 3; i++)
+      assert(possible(&a, a.hand[i]));
+    for (int i = 0; i < 8; i++) {
+      int r = 0, c = 0;
+      for (int j = 0; j < 8; j++) {
+        r += !!a.board[i * 8 + j];
+        c += !!a.board[j * 8 + i];
+      }
+      assert(r < 8 && c < 8);
+    }
     for (int step = 0; step < 100; step++) {
       int best = -1;
       Game next = {0};
@@ -19,7 +29,7 @@ static int solve(int mode, int l) {
           b.x = i % 8;
           b.y = i / 8;
           int n = place(&b);
-          if (remaining(&b, l) <= 0)
+          if (remaining(&b, mode, l) <= 0)
             return 1;
           rng = 1664525 * rng + 1013904223;
           int value = 1000 * n + (rng >> 26);
@@ -41,7 +51,44 @@ static int solve(int mode, int l) {
   }
   return 0;
 }
+#include <string.h>
+// Derive every orientation independently from the base silhouettes.
+static void verify_shapes(void) {
+  const Shape base[] = {{1, 1, "1"},         {2, 1, "11"},     {3, 1, "111"},
+                        {4, 1, "1111"},      {5, 1, "11111"},  {2, 2, "1111"},
+                        {3, 3, "111111111"}, {3, 2, "111111"}, {2, 2, "1110"},
+                        {3, 3, "111100100"}, {3, 2, "111010"}, {3, 2, "110011"},
+                        {3, 2, "011110"}};
+  int seen[30] = {0};
+  assert(sizeof shapes / sizeof *shapes == 30);
+  for (unsigned i = 0; i < sizeof base / sizeof *base; i++) {
+    int w = base[i].w, h = base[i].h;
+    char mask[10];
+    strcpy(mask, base[i].cells);
+    for (int r = 0; r < 4; r++) {
+      int matches = 0;
+      for (int j = 1; j <= 29; j++)
+        if (shapes[j].w == w && shapes[j].h == h &&
+            !strcmp(mask, shapes[j].cells)) {
+          seen[j] = 1;
+          matches++;
+        }
+      assert(matches == 1);
+      char next[10] = {0};
+      for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+          next[x * h + h - 1 - y] = mask[y * w + x];
+      strcpy(mask, next);
+      int tmp = w;
+      w = h;
+      h = tmp;
+    }
+  }
+  for (int j = 1; j <= 29; j++)
+    assert(seen[j]);
+}
 int main(void) {
+  verify_shapes();
   int failed = 0;
   for (int mode = 1; mode <= 2; mode++)
     for (int l = 1; l <= (mode == 1 ? 24 : 366); l++)
@@ -55,7 +102,9 @@ int main(void) {
     g.board[i] = g.board[i * 8] = 1;
   assert(place(&g) == 2 && g.score == 581 && g.slot == 1);
   assert(place(&g) == 0 && g.chain == 1);
+  Game unchanged = g;
   assert(place(&g) == -1 && g.score == 583);
+  assert(!memcmp(&g, &unchanged, sizeof g));
   g.x = 7;
   assert(place(&g) == 0 && g.chain);
   for (int i = 0; i < 64; i++)
@@ -80,7 +129,11 @@ int main(void) {
         p++;
       a.x = p % 8;
       a.y = p / 8;
+      Game expected = a;
+      expected.hand[a.slot] = draw_piece(&expected);
       assert(place(&a) >= 0);
+      assert(a.seed == expected.seed &&
+             !memcmp(a.hand, expected.hand, sizeof a.hand));
     }
   }
 }
