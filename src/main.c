@@ -1,0 +1,577 @@
+#include "art.h"
+#include "game.h"
+#include "version.h"
+#define REG(n) (*(volatile uint16_t *)(0x04000000 + (n)))
+static uint8_t frame[240 * 160] __attribute__((aligned(4)));
+
+// Latch edges during expensive screen updates as well as VBlank.
+static int held, pending;
+static void poll(void) {
+  int keys = (~REG(0x130)) & 1023;
+  pending |= keys & ~held;
+  held = keys;
+}
+static void copy_screen(const void *src, void *dst) {
+  volatile uint32_t *dma = (volatile uint32_t *)0x040000d4;
+  __asm__ volatile("" ::: "memory");
+  poll();
+  dma[0] = (uintptr_t)src;
+  dma[1] = (uintptr_t)dst;
+  dma[2] = 0x84000000 | 9600;
+  __asm__ volatile("nop; nop" ::: "memory");
+}
+static void rect(int x, int y, int w, int h, int color) {
+  poll();
+  typedef uint32_t Word __attribute__((may_alias));
+  unsigned fill = color * 0x01010101u;
+  for (int j = 0; j < h; j++) {
+    uint8_t *p = frame + (y + j) * 240 + x;
+    int left = w;
+    while (left && ((uintptr_t)p & 3)) {
+      *p++ = color;
+      left--;
+    }
+    while (left >= 4) {
+      *(Word *)p = fill;
+      p += 4;
+      left -= 4;
+    }
+    while (left--)
+      *p++ = color;
+  }
+}
+static void label(int x, int y, const char *s, int color) {
+  for (; *s; s++, x += 8)
+    for (int j = 0; j < 7; j++) {
+      unsigned bits = font[(*s - 32) * 7 + j];
+      for (int i = 0; i < 8; i++)
+        if (bits & (128 >> i))
+          frame[(y + j) * 240 + x + i] = color;
+    }
+}
+static void centered(int y, const char *s, int color) {
+  int length = 0;
+  while (s[length])
+    length++;
+  label(120 - length * 4, y, s, color);
+}
+typedef struct {
+  Game run;
+  int best, active;
+} Profile;
+typedef struct {
+  Profile modes[3];
+  int stage, day;
+  uint8_t stamps[46];
+} Player;
+static Player players[4];
+static int mode, day;
+static int state, player, tick, flash, error, back, choice, muted;
+enum { TITLE, PICK, PLAY, HELP, PAUSE, OVER, MODE, WON, CONFIRM };
+#define profile players[player]
+#define P profile.modes[mode]
+#define G P.run
+static void transfer(int write) {
+  volatile uint8_t *ram = (volatile uint8_t *)0xe000000 + player * 2048;
+  uint8_t *data = (uint8_t *)&profile;
+  unsigned sum = 37;
+  if (write)
+    ram[0] = 0;
+  for (unsigned i = 0; i < sizeof profile; i++) {
+    if (write)
+      ram[4 + i] = data[i];
+    else
+      data[i] = ram[4 + i];
+    sum = sum * 31 + data[i];
+  }
+  if (write) {
+    ram[1] = sum;
+    ram[2] = sum >> 8;
+    ram[3] = 1;
+    ram[0] = 0xbc;
+  } else if (ram[0] != 0xbc || ram[3] != 1 ||
+             (sum & 65535) != (unsigned)(ram[1] + 256 * ram[2])) {
+    for (unsigned i = 0; i < sizeof profile; i++)
+      data[i] = 0;
+  }
+}
+static int level(void) { return mode == 2 ? day : profile.stage + 1; }
+// Open each turn with a visible legal preview whenever possible.
+static void preview(void) {
+  if (!alive(&G))
+    return;
+  while (!possible(&G, G.hand[G.slot]))
+    cycle(&G, 1);
+  int nearest = 1000, x = G.x, y = G.y;
+  for (int j = 0; j < 8; j++)
+    for (int i = 0; i < 8; i++) {
+      int d = (x - i) * (x - i) + (y - j) * (y - j);
+      if (d < nearest && fits(&G, G.hand[G.slot], i, j)) {
+        nearest = d;
+        G.x = i;
+        G.y = j;
+      }
+    }
+}
+static void start(void) {
+  for (unsigned i = 0; i < sizeof G; i++)
+    ((uint8_t *)&G)[i] = 0;
+  G.seed = REG(0x100) + tick * 7919u;
+  G.x = G.y = 3;
+  if (mode)
+    challenge(&G, mode, level());
+  else
+    deal(&G);
+  if (mode == 2)
+    profile.day = day;
+  preview();
+  P.active = 1;
+  transfer(1);
+  flash = error = 0;
+  state = PLAY;
+}
+static void sound(int pitch, int volume) {
+  if (muted)
+    return;
+  REG(0x68) = volume | 0x80;
+  REG(0x6c) = 0x8000 | pitch;
+}
+static void panel(int x, int y, int w, int h, int c) {
+  rect(x + 2, y, w - 4, h, c);
+  rect(x, y + 2, w, h - 4, c);
+  rect(x + 2, y + 2, w - 4, h - 4, 0);
+}
+static void digits(int right, int y, int n, int c) {
+  do {
+    char a[] = {'0' + n % 10, 0};
+    right -= 8;
+    label(right, y, a, c);
+    n /= 10;
+  } while (n);
+}
+static void tile(int x, int y, int id) {
+  if (id == 7) {
+    tile(x, y, 4);
+    rect(x + 6, y + 2, 3, 11, 5);
+    rect(x + 2, y + 6, 11, 3, 5);
+    rect(x + 5, y + 5, 5, 5, 21);
+    return;
+  }
+  int c = 22 + 4 * (id - 1);
+  rect(x + 1, y, 13, 15, c);
+  rect(x, y + 1, 15, 13, c);
+  rect(x + 1, y + 1, 13, 11, c + 1);
+  rect(x + 1, y + 1, 12, 10, c + 2);
+  rect(x + 2, y + 1, 10, 2, c + 3);
+  rect(x + 1, y + 2, 2, 7, c + 3);
+  rect(x + 2, y + 2, 3, 2, 21);
+  rect(x + 10, y + 9, 2, 1, c + 3);
+  rect(x + 3, y + 12, 9, 1, c + 1);
+}
+static void board(void) {
+  panel(5, 12, 136, 136, 3);
+  panel(146, 12, 89, 136, 3);
+  int id = G.hand[G.slot], valid = fits(&G, id, G.x, G.y);
+  const Shape *s = &shapes[id];
+  for (int j = 0; j < 8; j++)
+    for (int i = 0; i < 8; i++) {
+      int x = 9 + 16 * i, y = 16 + 16 * j, k = G.board[j * 8 + i], a = i - G.x,
+          b = j - G.y;
+      rect(x, y, 15, 15, 1);
+      rect(x + 1, y + 1, 13, 13, 2);
+      rect(x + 2, y + 2, 12, 12, 1);
+      if (k)
+        tile(x, y, k);
+      if (flash && ((G.rows >> j | G.cols >> i) & 1)) {
+        int d = (18 - flash) / 3;
+        rect(x + d, y + d, 15 - 2 * d, 15 - 2 * d, flash > 10 ? 21 : 5);
+      }
+      if (!flash && state == PLAY && a >= 0 && b >= 0 && a < s->w && b < s->h &&
+          s->cells[b * s->w + a] == '1') {
+        int c = valid ? (tick & 32 ? 4 : 6) : 7;
+        for (int t = 0; t <= 12; t += 3) {
+          rect(x + t, y, 3, 2, c);
+          rect(x + t, y + 13, 3, 2, c);
+          rect(x, y + t, 2, 3, c);
+          rect(x + 13, y + t, 2, 3, c);
+        }
+        if (valid)
+          rect(x + 4, y + 4, 7, 7, 24 + 4 * (id % 6));
+        else
+          for (int t = 3; t < 12; t++) {
+            rect(x + t, y + t, 2, 2, 0);
+            rect(x + t, y + 14 - t, 2, 2, 0);
+          }
+      }
+    }
+  label(154, 20, "SCORE", 6);
+  label(210, 20, "P", 4);
+  digits(226, 20, player + 1, 4);
+  digits(226, 32, G.score, 21);
+  label(154, 46, "BEST", 5);
+  digits(226, 58, P.best, 4);
+  rect(153, 70, 75, 1, 2);
+  label(154, 76,
+        !mode || level() % 3 == 1 ? "LINES"
+        : level() % 3 == 2        ? "POINTS"
+                                  : "STARS",
+        20);
+  digits(227, 76, mode && state != WON ? remaining(&G, level()) : G.lines, 4);
+  label(154, 89,
+        error     ? "BLOCKED"
+        : G.chain ? "COMBO"
+                  : "TRAY",
+        error     ? 7
+        : G.chain ? 5
+                  : 6);
+  if (G.chain && !error)
+    digits(227, 89, G.chain, 5);
+  for (int n = 0; n < 3; n++) {
+    int h = G.hand[n], x = 151 + n * 27;
+    const Shape *q = &shapes[h];
+    panel(x, 103, 25, 32, n == G.slot ? 5 : 2);
+    for (int j = 0; j < q->h; j++)
+      for (int i = 0; i < q->w; i++)
+        if (q->cells[j * q->w + i] == '1') {
+          int scale = q->w > 4 ? 4 : q->w == 4 || q->h > 4 ? 5 : 7;
+          int xx = x + (26 - scale * q->w) / 2 + i * scale,
+              yy = 119 - scale * q->h / 2 + j * scale;
+          int c = 22 + 4 * (h % 6);
+          rect(xx, yy, scale - 1, scale - 1, c + 1);
+          rect(xx, yy, scale - 2, scale - 2, c + 2);
+          rect(xx, yy, scale - 2, 1, c + 3);
+          rect(xx, yy, 1, 2, 21);
+        }
+  }
+}
+static void draw(void) {
+  copy_screen(state == TITLE ? title : harbor, frame);
+  if (state == TITLE) {
+    panel(59, 108, 122, 21, 2);
+    centered(115, "PRESS START", tick & 32 ? 5 : 4);
+    centered(145, version_label, 20);
+  } else if (state == PICK) {
+    panel(11, 12, 218, 136, 3);
+    centered(21, "PLAYER RECORDS", 5);
+    label(24, 39, "SLOT", 20);
+    label(89, 39, "RUN", 20);
+    label(181, 39, "BEST", 20);
+    for (int i = 0; i < 4; i++) {
+      int y = 55 + i * 19;
+      if (i == player)
+        rect(18, y - 4, 204, 15, 2);
+      tile(22, y - 4, i + 1);
+      digits(52, y, i + 1, 4);
+      digits(113, y,
+             players[i].modes[0].active ? players[i].modes[0].run.score : 0, 6);
+      digits(213, y, players[i].modes[0].best, 5);
+    }
+    centered(132, "CLASSIC   A SELECT", 4);
+  } else if (state == MODE) {
+    panel(16, 10, 208, 140, 3);
+    centered(19, "CHOOSE GAME", 5);
+    const char *names[] = {"CLASSIC", "ADVENTURE", "DAILY"};
+    for (int i = 0; i < 3; i++) {
+      int y = 39 + 20 * i;
+      if (i == mode)
+        rect(24, y - 4, 192, 15, 2);
+      label(32, y, names[i], i == mode ? 5 : 4);
+      if (i == 0)
+        digits(205, y, profile.modes[0].best, 6);
+      if (i == 1) {
+        label(133, y, "STAGE", 20);
+        digits(205, y, profile.stage + 1, 6);
+      }
+      if (i == 2) {
+        label(133, y, "DAY", 20);
+        digits(205, y, day, 6);
+      }
+    }
+    if (!mode)
+      centered(104, "ENDLESS SCORE ATTACK", 6);
+    else {
+      label(44, 104,
+            level() % 3 == 1   ? "CLEAR LINES"
+            : level() % 3 == 2 ? "EARN POINTS"
+                               : "CLEAR STARS",
+            6);
+      digits(195, 104, goal(level()), 5);
+    }
+    if (mode == 2)
+      centered(118,
+               profile.stamps[(day - 1) / 8] & (1 << ((day - 1) % 8))
+                   ? "DAY COMPLETE"
+                   : "LEFT RIGHT SET DAY",
+               20);
+    centered(133,
+             P.active && (mode != 2 || profile.day == day) ? "A RESUME"
+                                                           : "A START",
+             4);
+  } else if (state == HELP) {
+    panel(9, 8, 222, 144, 3);
+    centered(18, "HOW TO PLAY", 5);
+    centered(35, "D PAD MOVE    A PLACE", 4);
+    centered(47, "B OR L R CHANGE PIECE", 6);
+    centered(65, "USE ALL THREE TO REFILL", 4);
+    centered(77, "FILL ROWS OR COLUMNS", 4);
+    centered(89, "CLEAR AGAIN WITHIN THREE", 4);
+    centered(101, "MOVES TO KEEP A COMBO", 4);
+    centered(118, "START PAUSE", 6);
+    centered(133, "B CLOSE", 5);
+  } else {
+    if (state == PLAY || flash)
+      board();
+    else if (state == CONFIRM) {
+      panel(23, 40, 194, 80, 7);
+      centered(52, "RESTART RUN", 5);
+      centered(70, "LOSE CURRENT PROGRESS", 4);
+      centered(96, "A RESTART   B CANCEL", 6);
+    } else {
+      panel(10, 10, 220, 140, 3);
+      rect(15, 15, 210, 20, 2);
+      label(21, 22,
+            state == WON    ? "GOAL MET"
+            : state == OVER ? "GAME OVER"
+                            : "PAUSED",
+            5);
+      label(119, 22,
+            mode == 0   ? "CLASSIC"
+            : mode == 1 ? "ADVENTURE"
+                        : "DAILY",
+            4);
+      label(202, 22, "P", 6);
+      digits(218, 22, player + 1, 6);
+      rect(102, 41, 1, 101, 2);
+      for (int j = 0; j < 8; j++)
+        for (int i = 0; i < 8; i++) {
+          int h = G.board[j * 8 + i], x = 26 + i * 8, y = 42 + j * 8;
+          rect(x, y, 7, 7, h == 7 ? 5 : h ? 24 + 4 * (h - 1) : 1);
+          if (h)
+            rect(x, y, 6, 1, 4);
+        }
+      label(20, 112, "SCORE", 6);
+      digits(95, 124, G.score, 4);
+      const char *opts[] = {state == WON && mode == 1 ? "NEXT STAGE"
+                            : state == PAUSE          ? "RESUME"
+                                                      : "PLAY AGAIN",
+                            "PLAYERS", "HOW TO PLAY",
+                            muted ? "SOUND OFF" : "SOUND ON", "RESTART"};
+      for (int i = 0; i < (state == PAUSE ? 5 : 4); i++) {
+        int y = 47 + 20 * i;
+        if (i == choice) {
+          panel(108, y - 5, 116, 17, 5);
+          for (int j = -4; j <= 4; j++)
+            rect(114, y + 3 + j, 5 - (j < 0 ? -j : j), 1, 5);
+        }
+        label(126, y, opts[i], i == choice ? 5 : 4);
+      }
+      if (state != PAUSE) {
+        label(114, 128, "BEST", 6);
+        digits(216, 128, P.best, 4);
+      }
+    }
+  }
+}
+enum {
+  A = 1,
+  B = 2,
+  SELECT = 4,
+  START = 8,
+  RIGHT = 16,
+  LEFT = 32,
+  UP = 64,
+  DOWN = 128,
+  R = 256,
+  L = 512
+};
+static void input(int k) {
+  if (state == TITLE) {
+    if (k & (A | START))
+      state = PICK;
+    else if (k & SELECT) {
+      back = TITLE;
+      state = HELP;
+    }
+    return;
+  }
+  int dy = !!(k & DOWN) - !!(k & UP), dx = !!(k & RIGHT) - !!(k & LEFT);
+  if (state == PICK) {
+    player = (player + 4 + dy) % 4;
+    if (k & B)
+      state = TITLE;
+    if (k & (A | START)) {
+      state = MODE;
+      mode = 0;
+      day = profile.day ? profile.day : 1;
+    }
+    return;
+  }
+  if (state == MODE) {
+    mode = (mode + 3 + dy) % 3;
+    if (k & B)
+      state = PICK;
+    if (mode == 2 && dx)
+      day = (day + 366 + dx - 1) % 366 + 1;
+    if (k & (A | START)) {
+      if (!P.active || (mode == 2 && day != profile.day))
+        start();
+      else {
+        state = PLAY;
+        flash = error = 0;
+      }
+    }
+    return;
+  }
+  if (state == HELP) {
+    if (k & (SELECT | B | A | START))
+      state = back;
+    return;
+  }
+  if (state == CONFIRM) {
+    if (k & B)
+      state = PAUSE;
+    else if (k & A)
+      start();
+    return;
+  }
+  if (state != PLAY) {
+    int count = state == PAUSE ? 5 : 4;
+    choice = (choice + count + dy) % count;
+    if (state == PAUSE && k & (START | B)) {
+      state = PLAY;
+      return;
+    }
+    if (k & A) {
+      if (!choice) {
+        if (state == PAUSE)
+          state = PLAY;
+        else
+          start();
+      } else if (choice == 1)
+        state = PICK;
+      else if (choice == 2) {
+        back = state;
+        state = HELP;
+      } else if (choice == 4)
+        state = CONFIRM;
+      else
+        muted = !muted;
+    }
+    return;
+  }
+  if (k & START) {
+    choice = 0;
+    state = PAUSE;
+    return;
+  }
+  if (k & SELECT) {
+    back = PLAY;
+    state = HELP;
+    return;
+  }
+  G.x += dx;
+  G.y += dy;
+  clamp(&G);
+  if (k & (B | L | R))
+    cycle(&G, k & L ? -1 : 1);
+  if (k & A) {
+    int n = place(&G);
+    if (n < 0) {
+      error = 18;
+      sound(1024, 0x7100);
+      return;
+    }
+    error = 0;
+    if (G.score > P.best)
+      P.best = G.score;
+    if (n)
+      flash = 18;
+    sound(n ? 1798 : 1665, 0x9200);
+    if (!muted) {
+      REG(0x78) = n ? 0x7300 : 0x4100;
+      REG(0x7c) = n ? 0x8034 : 0x8052;
+    }
+    if (mode && remaining(&G, level()) <= 0) {
+      P.active = 0;
+      state = WON;
+      choice = 0;
+      if (mode == 1)
+        profile.stage = (profile.stage + 1) % 24;
+      else
+        profile.stamps[(day - 1) / 8] |= 1 << ((day - 1) % 8);
+    } else if (!alive(&G)) {
+      state = OVER;
+      choice = 0;
+      P.active = 0;
+    }
+    if (P.active)
+      preview();
+    transfer(1);
+  }
+}
+void play(void) {
+  REG(0) = 128;
+  REG(0x204) = 0x4317;
+  REG(0x84) = 128;
+  REG(0x80) = 0xbb77;
+  REG(0x82) = 2;
+  volatile uint16_t *pal = (volatile uint16_t *)0x05000000;
+  for (unsigned i = 0; i < sizeof palette / 2; i++)
+    pal[i] = palette[i];
+  REG(0x102) = 0x83;
+  tick = flash = error = muted = mode = 0;
+  state = TITLE;
+  for (player = 0; player < 4; player++)
+    transfer(0);
+  player = 0;
+  day = 1;
+  held = pending = 0;
+  int old = 0, repeat = 0, page = 0;
+  for (;;) {
+    tick++;
+    poll();
+    int keys = held, k = pending;
+    pending = 0;
+    int dirty = k || tick == 1 || error == 1 || flash == 1 ||
+                (flash && flash % 4 == 0) ||
+                ((state == PLAY || state == TITLE) && tick % 32 == 0);
+    if ((keys & 240) != (old & 240))
+      repeat = 16;
+    else if ((keys & 240) && !--repeat) {
+      repeat = 5;
+      k |= keys & 240;
+      dirty = 1;
+    }
+    old = keys;
+    if (error)
+      error--;
+    if (flash) {
+      flash--;
+      if (flash == 13 || flash == 8 || flash == 3)
+        sound(flash == 13 ? 1849 : flash == 8 ? 1881 : 1943, 0x9300);
+    } else if (k) {
+      sound(k & 240 ? 1923 : 1849, k & 240 ? 0x3100 : 0x5100);
+      input(k);
+    }
+    if (state == TITLE && tick < 100 && tick % 12 == 1) {
+      static const int bell[] = {1547, 1714, 1798, 1849, 1881,
+                                 1849, 1798, 1714, 1798};
+      sound(bell[tick / 12], 0x8400);
+      if (tick % 24 == 1) {
+        REG(0x60) = 0;
+        REG(0x62) = 0x6540;
+        REG(0x64) = 0x8000 | (2 * bell[tick / 12] - 2048);
+      }
+    }
+    if (dirty) {
+      draw();
+      page ^= 1;
+      copy_screen(frame, (void *)(0x06000000 + page * 0xa000));
+    }
+    while (REG(6) >= 160) {
+    }
+    while (REG(6) < 160) {
+    }
+    REG(0) = 0x404 | page * 16;
+  }
+}

@@ -1,0 +1,13 @@
+.tools/
+.venv/
+build/
+rom/
+*.gba
+*.sav
+*.ss[0-9]
+*.elf
+*.o
+*.map
+__pycache__/
+*.pyc
+.DS_Store

@@ -1,0 +1,56 @@
+name: Play BlockMania
+on:
+  workflow_run:
+    workflows: [BlockMania GBA]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'release' && github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Package the latest stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --json tagName --jq .tagName)
+          mkdir _site
+          gh release download "$tag" -p BlockMania.gba -p SHA256SUMS -D _site
+          cp screenshots/native/03_gameplay_midgame.png _site/preview.png
+          cd _site
+          sha256sum BlockMania.gba | cmp - SHA256SUMS
+          TAG="$tag" python3 - <<'PY'
+          import html, os
+          from pathlib import Path
+          page = Path('../web/index.html').read_text()
+          page = page.replace("ROM_HASH", Path("SHA256SUMS").read_text().split()[0])
+          Path('index.html').write_text(page.replace('RELEASE_TAG', html.escape(os.environ['TAG'])))
+          PY
+      - uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: _site
+
+  deploy:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5.0.1
