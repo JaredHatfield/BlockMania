@@ -1,12 +1,14 @@
 # BlockMania
 
-A Game Boy Advance puzzle cartridge set at a lighthouse harbor. Play in landscape at 240×160 with four independent player records.
+A Game Boy Advance puzzle cartridge with a mirror ball and a neon dance floor. Play in landscape at 240×160 with four independent player records.
 
 ![Title](screenshots/native/01_title.png) ![Classic](screenshots/native/03_gameplay_midgame.png) ![Pause](screenshots/native/06_pause.png)
 
 ## Play
 
-Press Start and choose an empty slot with A. Use the D-pad and A to type a name of one to ten characters. B deletes. Press Start to choose a favorite color, then A to save. Select cancels without creating a player. On an existing slot, A plays and Select edits the name and color. The color appears on the records screen, mode menu and score panel.
+Open **How to Play** from the title or mode menu. Flip through five animated examples with Left and Right or L and R. Press B to go back.
+
+Choose **Start Game** and choose an empty slot with A. Use the D-pad and A to type a name of one to ten characters. B deletes. Press Start to choose a favorite color, then A to save. Select cancels without creating a player. On an existing slot, A plays and Select edits the name and color. The color appears on the records screen, mode menu and score panel.
 
 | Button | In play |
 | --- | --- |
@@ -20,10 +22,10 @@ Press Start and choose an empty slot with A. Use the D-pad and A to type a name 
 Choose any of three fixed shapes. Fill complete rows and columns on the 8×8 board. Crossing lines disappear together and leave the other blocks in place. Each legal placement immediately draws a new piece into the used slot. The other two pieces stay put. A random draw can repeat a shape. The run ends when none fit. There is no timer. After placement, the next piece stays anchored at the same square. Red marks show overlap or overhang. Move with the D-pad or change pieces to find a legal spot.
 
 - **Classic** tracks the current run and personal best side by side for all four players. Use Left or Right on Classic to choose an empty or patterned board for the next new run.
-- **Adventure** cycles through 24 stages. Meet a point goal, or clear the lines containing stars. The counter shows how much remains. Each win uncovers part of a postcard. Press Select on Adventure to view it. After stage 24 the route loops.
+- **Adventure** cycles through 24 stages. Meet a point goal, or clear the lines containing stars. The counter shows how much remains. Each win reveals a sixth of a picture. Finish Mirror Ball, Shades, Dance Floor and Disco Fever in order. Press Select on Adventure to browse the gallery with Left and Right or L and R. After stage 24 the route loops.
 - **Puzzles** offers 366 deterministic puzzles. Set a shared puzzle number with Left and Right, or jump ten with L and R. No clock is required. Each player keeps completion stamps and one active puzzle run. Starting a different puzzle replaces that run.
 
-Each occupied square placed earns one point. A clear adds 20 × lines² × combo. The multiplier starts at one, rises to eight and resets after three placements without a clear. Emptying the board adds 500. Each mode saves its run and best after placement. Press Start and select **Change Mode** to choose another game for the current player, or **Switch Player** to return to the four slots. Both preserve the run. Restart requires confirmation.
+Each occupied square placed earns one point. A clear adds 20 × lines² × combo. The multiplier starts at one, rises to eight and resets after three placements without a clear. Emptying the board adds 500. Each mode saves its run and best after placement. Press Start and choose **Exit** to return to the four slots. Choose the same player to switch modes or resume. Restart requires confirmation.
 
 ![Records](screenshots/native/10_records.png) ![Name entry](screenshots/native/11_name.png) ![Adventure](screenshots/native/07_adventure.png)
 
@@ -36,6 +38,8 @@ Opening patterns follow [reports of both empty and prefilled starts](https://www
 The target is an ARM7TDMI GBA with SRAM save support. [GBATEK](https://www.akkit.org/info/gbatek.htm) describes the byte-wide SRAM bus and optional cartridge clock. BlockMania uses no cartridge clock. Before release, check the boot logo, stereo sound, button repeat and persistent saves after a power cycle on physical hardware.
 
 The cartridge follows the Minerite project structure. The implementation plan separates rules and challenge generation in `src/game.h`, controls, bytewise SRAM, PSG sound and Mode 4 drawing in `src/main.c`, and indexed art generation in `scripts/art.py`. The ARM entry point and linker script keep assets in ROM and mutable state in EWRAM. Each slot reserves 2048 bytes. Version 1 stores a checksummed payload at byte 4 and a separate name and color record at byte 1200.
+
+![Mirror Ball](screenshots/native/gallery_mirror_ball.png) ![Shades](screenshots/native/gallery_shades.png) ![Dance Floor](screenshots/native/gallery_floor.png) ![Disco Fever](screenshots/native/12_disco_fever.png)
 
 ## Development
 

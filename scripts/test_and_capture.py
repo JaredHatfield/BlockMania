@@ -62,6 +62,21 @@ def memory():
     return c.string_at(core.retro_get_memory_data(0),8192)
 run(n=75)
 capture('01_title')
+tap(5)
+tap(8)
+first_page=screen.tobytes()
+for key,page in [(7,2),(11,3),(7,4),(11,5)]:
+    tap(key)
+    assert screen.tobytes()!=first_page
+    capture(f'guide_{page}')
+    if page in (2,3):
+        snapshot=screen.tobytes()
+        run(n=34 if page==2 else 85)
+        assert screen.tobytes()!=snapshot
+for key in (10,6,10,6):tap(key)
+assert screen.tobytes()==first_page
+tap(0)
+tap(4)
 tap(3)
 capture('02_players')
 def create(slot):
@@ -78,6 +93,10 @@ for i in (8,3,8,3,0,2):tap(i)
 assert memory()==empty
 create(0)
 capture('04_modes')
+for key in (4,8):tap(key)
+assert screen.tobytes()==first_page
+tap(0)
+tap(5)
 tap(8)
 assert len(audio)>10
 def field(offset):
@@ -118,11 +137,9 @@ capture('05_help')
 tap(0)
 tap(3)
 capture('06_pause')
-# Direct mode exit, return to Classic, then exit and reselect the player.
+# Exit returns to player selection without disturbing the saved game.
 saved_run=memory()
-for key in (5,5,8):tap(key)
-capture('16_change_mode')
-for key in (8,3,5,8):tap(key)
+for key in (5,8):tap(key)
 capture('17_switch_player')
 for key in (8,8,3):tap(key)
 assert saved_run==memory()
@@ -143,7 +160,7 @@ tap(5)
 tap(8)
 capture('07_adventure')
 assert memory()[2048]==188 and memory()[:2048]==before[:2048]
-for i in (3,5,8,8,4,7,8):tap(i)
+for i in (3,5,8,8,5,5,7,8):tap(i)
 capture('08_puzzles')
 
 assert field(2048+4+316*2+312)==1
@@ -206,7 +223,12 @@ run(n=75)
 for key in (3,8,5,8,8):tap(key)
 run(n=80)
 assert memory()[1006]==24
-capture('12_postcard')
+capture('12_disco_fever')
+for key,name in [(7,'mirror_ball'),(11,'shades'),(7,'floor')]:
+    tap(key)
+    capture('gallery_'+name)
+tap(11)
+assert screen.tobytes()==Image.open('screenshots/native/12_disco_fever.png').tobytes()
 tap(8)
 capture('13_clear')
 

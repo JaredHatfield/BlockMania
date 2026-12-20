@@ -299,27 +299,131 @@ static void board(void) {
         }
   }
 }
-static void draw(void) {
-  copy_screen(state == TITLE ? title : harbor, frame);
-  if (state == TITLE) {
-    panel(59, 108, 122, 21, 2);
-    centered(115, "PRESS START", tick & 32 ? 5 : 4);
-    centered(145, version_label, 20);
-  } else if (state == CARD && !flash) {
-    copy_screen(postcard, frame);
-    for (int i = 0; i < 24; i++) {
-      int j = (i * 7 + 8) % 24;
-      if (i >= profile.completed) {
-        int x = j % 6 * 40, y = j / 6 * 40;
-        rect(x, y, 40, 40, 0);
-        rect(x + 1, y + 1, 38, 38, 1);
-        rect(x + 17, y + 17, 6, 6, 2);
+static int demo, lesson, album, titleChoice, guideChoice;
+static void arrows(int y) {
+  for (int j = -4; j <= 4; j++) {
+    int w = 5 - (j < 0 ? -j : j);
+    rect(23 - w, y + j, w, 1, 5);
+    rect(217, y + j, w, 1, 5);
+  }
+  label(29, y - 3, "L", 6);
+  label(203, y - 3, "R", 6);
+}
+static void guide(void) {
+  static const char *heading[] = {"PICK A PIECE", "MOVE AND PLACE",
+                                  "CLEAR A LINE", "BUILD A COMBO", "ADVENTURE"};
+  static const char *tips[][5] = {
+      {"B OR L AND R", "CYCLE THROUGH", "THREE PIECES.", "EACH PIECE",
+       "STAYS FIXED."},
+      {"D PAD TO MOVE.", "A TO PLACE.", "RED MEANS IT", "WILL NOT FIT.",
+       "SLOT REFILLS."},
+      {"FILL A ROW OR", "COLUMN TO", "CLEAR IT.", "NO FIT ENDS", "THE RUN."},
+      {"CROSS TWO", "LINES FOR A", "BIGGER SCORE.", "CLEAR AGAIN",
+       "IN 3 MOVES."},
+      {"CLEAR LINES", "WITH STARS OR", "EARN POINTS.", "WIN STAGES TO",
+       "REVEAL ART."}};
+  panel(5, 6, 230, 148, 3);
+  centered(15, heading[lesson], 5);
+  panel(13, 30, 88, 88, 3);
+  int row = lesson >= 2;
+  int step = demo / 28;
+  int blocked = lesson == 1 && step == 1;
+  int left = blocked ? 1 : 3;
+  for (int j = 0; j < 8; j++)
+    for (int i = 0; i < 8; i++) {
+      int x = 17 + i * 10, y = 34 + j * 10;
+      int target = (j == 4 && row) || (lesson == 3 && i == 4);
+      int ghost = (j == 4 && i >= left && i < left + 3);
+      int filled = target || ((j == 6 || j == 7) && (i < 2 || i > 5)) ||
+                   (i == 1 && j >= 3 && j <= 5);
+      int c = 24 + 4 * ((i / 2 + j / 2) % 6);
+      rect(x, y, 9, 9, 1);
+      if (target && step == 3)
+        continue;
+      if (target && step == 2) {
+        rect(x, y, 9, 9, 21);
+        continue;
+      }
+      if (filled && !ghost) {
+        rect(x, y, 9, 9, c - 1);
+        rect(x, y, 8, 7, c);
+        rect(x + 1, y + 1, 5, 1, c + 1);
+      }
+      if (ghost && lesson) {
+        rect(x, y, 9, 9, blocked ? 7 : 4);
+        rect(x + 1, y + 1, 7, 7, 1);
+        rect(x + 2, y + 2, 5, 5, blocked ? 7 : 40);
+      }
+      if (target) {
+        rect(x, y, 9, 1, 5);
+        rect(x, y + 8, 9, 1, 5);
+      }
+      if (lesson == 4 && j == 4 && (i == 1 || i == 6)) {
+        rect(x + 3, y + 1, 3, 7, 21);
+        rect(x + 1, y + 3, 7, 3, 21);
       }
     }
-    panel(39, 136, 162, 20, 3);
-    label(48, 143, "HOMECOMING", 4);
-    digits(156, 143, profile.completed, 5);
-    label(156, 143, "/24", 5);
+  for (int i = 0; i < 3; i++) {
+    int x = 14 + 30 * i;
+    panel(x, 120, 26, 15, i == (lesson ? 1 : (step + 1) % 3) ? 5 : 2);
+    const Shape *s = &shapes[i == 0 ? 7 : i == 1 ? 4 : 6];
+    for (int j = 0; j < s->w * s->h; j++)
+      if (s->cells[j] == '1')
+        rect(x + 13 - s->w * 2 + j % s->w * 4, 128 - s->h * 2 + j / s->w * 4, 3,
+             3,
+             i == 0   ? 28
+             : i == 1 ? 40
+                      : 44);
+  }
+  for (int i = 0; i < 5; i++)
+    label(110, 41 + 16 * i, tips[lesson][i], i < 2 ? 4 : 20);
+  arrows(143);
+  label(56, 140, "PAGE", 4);
+  digits(102, 140, lesson + 1, 5);
+  label(102, 140, "/5  B BACK", 4);
+}
+static void draw(void) {
+  copy_screen(state == TITLE            ? title
+              : state == CARD && !flash ? gallery + album * 38400
+                                        : club,
+              frame);
+  if (state == TITLE) {
+    panel(53, 96, 134, 43, 3);
+    rect(58, 101 + titleChoice * 17, 124, 16, 2);
+    centered(105, "START GAME", titleChoice ? 4 : 5);
+    centered(122, "HOW TO PLAY", titleChoice ? 5 : 4);
+    for (int j = -3; j <= 3; j++)
+      rect(62, 108 + titleChoice * 17 + j, 4 - (j < 0 ? -j : j), 1, 5);
+    int len = 0;
+    while (version_label[len])
+      len++;
+    rect(116 - len * 4, 144, len * 8 + 8, 12, 0);
+    centered(147, version_label, 20);
+    for (int i = 0; i < 4; i++) {
+      int x = 22 + i * 18, y = 31 + (i * 23) % 50, r = 1 + ((tick / 8 + i) % 4);
+      rect(x - r, y, 2 * r + 1, 1, 21);
+      rect(x, y - r, 1, 2 * r + 1, 21);
+    }
+  } else if (state == CARD && !flash) {
+    int revealed = profile.completed - album * 6;
+    if (revealed < 0)
+      revealed = 0;
+    if (revealed > 6)
+      revealed = 6;
+    static const int order[] = {1, 4, 0, 5, 2, 3};
+    for (int i = revealed; i < 6; i++) {
+      int j = order[i], x = j % 3 * 80, y = j / 3 * 68;
+      rect(x, y, 80, 68, 0);
+      rect(x + 1, y + 1, 78, 66, 1);
+      label(x + 36, y + 30, "?", 3);
+    }
+    const char *names[] = {"MIRROR BALL", "SHADES", "DANCE FLOOR",
+                           "DISCO FEVER"};
+    rect(0, 136, 240, 24, 0);
+    arrows(147);
+    label(46, 144, names[album], 4);
+    digits(167, 144, revealed, 5);
+    label(167, 144, "/6", 5);
   } else if (state == EDIT) {
     panel(10, 6, 220, 148, 3);
     centered(15, "PLAYER NAME", 5);
@@ -351,8 +455,8 @@ static void draw(void) {
         panel(x - 5, 65, 25, 25, 5);
       tile(x, 70, i);
     }
-    const char *colors[] = {"",       "TEAL", "CORAL", "GOLD",
-                            "VIOLET", "BLUE", "LIME"};
+    const char *colors[] = {"",       "TEAL", "PINK", "GOLD",
+                            "PURPLE", "BLUE", "LIME"};
     centered(100, colors[paint], 24 + 4 * (paint - 1));
     centered(123, "A SAVE   B BACK", 4);
   } else if (state == PICK) {
@@ -383,10 +487,10 @@ static void draw(void) {
     centered(19, names[player], accent());
     const char *names[] = {"CLASSIC", "ADVENTURE", "PUZZLES"};
     for (int i = 0; i < 3; i++) {
-      int y = 39 + 20 * i;
-      if (i == mode)
+      int y = 35 + 17 * i;
+      if (i == mode && !guideChoice)
         rect(24, y - 4, 192, 15, 2);
-      label(32, y, names[i], i == mode ? 5 : 4);
+      label(32, y, names[i], i == mode && !guideChoice ? 5 : 4);
       if (i == 0)
         digits(205, y, profile.modes[0].best, 6);
       if (i == 1) {
@@ -397,6 +501,14 @@ static void draw(void) {
         label(133, y, "NO", 20);
         digits(205, y, puzzle, 6);
       }
+    }
+    if (guideChoice)
+      rect(24, 82, 192, 15, 2);
+    label(32, 86, "HOW TO PLAY", guideChoice ? 5 : 4);
+    if (guideChoice) {
+      centered(112, "ILLUSTRATED GUIDE", 6);
+      centered(133, "A OPEN", 4);
+      return;
     }
     if (!mode) {
       centered(104, profile.patterned ? "PATTERN START" : "EMPTY START", 6);
@@ -410,7 +522,7 @@ static void draw(void) {
       digits(195, 104, goal(mode, level()), 5);
     }
     if (mode == 1)
-      centered(118, "SELECT POSTCARD", 20);
+      centered(118, "SELECT GALLERY", 20);
     if (mode == 2)
       centered(118,
                profile.stamps[(puzzle - 1) / 8] & (1 << ((puzzle - 1) % 8))
@@ -422,16 +534,7 @@ static void draw(void) {
                                                                  : "A START",
              4);
   } else if (state == HELP) {
-    panel(9, 8, 222, 144, 3);
-    centered(18, "HOW TO PLAY", 5);
-    centered(35, "D PAD MOVE    A PLACE", 4);
-    centered(47, "B OR L R CHANGE PIECE", 6);
-    centered(65, "EACH SLOT REFILLS AT ONCE", 4);
-    centered(77, "FILL ROWS OR COLUMNS", 4);
-    centered(89, "CLEAR AGAIN WITHIN THREE", 4);
-    centered(101, "MOVES TO KEEP A COMBO", 4);
-    centered(118, "START PAUSE", 6);
-    centered(133, "B CLOSE", 5);
+    guide();
   } else {
     if (state == PLAY || flash)
       board();
@@ -468,13 +571,10 @@ static void draw(void) {
       const char *opts[] = {state == WON && mode == 1 ? "NEXT STAGE"
                             : state == PAUSE          ? "RESUME"
                                                       : "PLAY AGAIN",
-                            "SWITCH PLAYER",
-                            "CHANGE MODE",
-                            "HOW TO PLAY",
-                            muted ? "SOUND OFF" : "SOUND ON",
+                            "EXIT", muted ? "SOUND OFF" : "SOUND ON",
                             "RESTART"};
-      for (int i = 0; i < (state == PAUSE ? 6 : 5); i++) {
-        int y = 45 + 17 * i;
+      for (int i = 0; i < (state == PAUSE ? 4 : 3); i++) {
+        int y = 48 + 23 * i;
         if (i == choice) {
           panel(105, y - 5, 123, 17, 5);
           for (int j = -4; j <= 4; j++)
@@ -503,11 +603,15 @@ enum {
 };
 static void input(int k) {
   if (state == TITLE) {
-    if (k & (A | START))
-      state = PICK;
-    else if (k & SELECT) {
+    if (k & (UP | DOWN))
+      titleChoice ^= 1;
+    if ((k & SELECT) || ((k & (A | START)) && titleChoice)) {
+      demo = lesson = 0;
       back = TITLE;
       state = HELP;
+    } else if (k & (A | START)) {
+      state = PICK;
+      titleChoice = 0;
     }
     return;
   }
@@ -580,19 +684,38 @@ static void input(int k) {
     return;
   }
   if (state == CARD) {
+    album = (album + 4 + dx + !!(k & R) - !!(k & L)) % 4;
     if (k & (SELECT | B | A | START))
       state = back;
     return;
   }
   if (state == MODE) {
+    if (dy) {
+      int idx = ((guideChoice ? 3 : mode) + 4 + dy) % 4;
+      guideChoice = idx == 3;
+      if (!guideChoice)
+        mode = idx;
+    }
+    if (k & B) {
+      guideChoice = 0;
+      state = PICK;
+      return;
+    }
+    if (guideChoice) {
+      if (k & (A | START)) {
+        demo = lesson = 0;
+        back = MODE;
+        state = HELP;
+      }
+      return;
+    }
     if (mode == 1 && k & SELECT) {
+      album = profile.completed ? (profile.completed - 1) / 6 : 0;
       back = MODE;
       state = CARD;
       return;
     }
-    mode = (mode + 3 + dy) % 3;
-    if (k & B)
-      state = PICK;
+
     if (!mode && dx) {
       profile.patterned = !profile.patterned;
       transfer(1);
@@ -612,6 +735,9 @@ static void input(int k) {
     return;
   }
   if (state == HELP) {
+    if (dx || (k & (L | R)))
+      demo = 0;
+    lesson = (lesson + 5 + dx + !!(k & R) - !!(k & L)) % 5;
     if (k & (SELECT | B | A | START))
       state = back;
     return;
@@ -624,7 +750,7 @@ static void input(int k) {
     return;
   }
   if (state != PLAY) {
-    int count = state == PAUSE ? 6 : 5;
+    int count = state == PAUSE ? 4 : 3;
     choice = (choice + count + dy) % count;
     if (state == PAUSE && k & (START | B)) {
       state = PLAY;
@@ -638,12 +764,7 @@ static void input(int k) {
           start();
       } else if (choice == 1)
         state = PICK;
-      else if (choice == 2)
-        state = MODE;
-      else if (choice == 3) {
-        back = state;
-        state = HELP;
-      } else if (choice == 5)
+      else if (choice == 3)
         state = CONFIRM;
       else
         muted = !muted;
@@ -656,6 +777,7 @@ static void input(int k) {
     return;
   }
   if (k & SELECT) {
+    demo = lesson = 0;
     back = PLAY;
     state = HELP;
     return;
@@ -690,6 +812,7 @@ static void input(int k) {
         profile.stage = (profile.stage + 1) % 24;
         if (profile.completed < 24)
           profile.completed++;
+        album = profile.stage ? (profile.stage - 1) / 6 : 3;
         state = CARD;
         back = WON;
       } else
@@ -712,6 +835,7 @@ void play(void) {
   for (unsigned i = 0; i < sizeof palette / 2; i++)
     pal[i] = palette[i];
   REG(0x102) = 0x83;
+  titleChoice = guideChoice = lesson = album = 0;
   tick = flash = error = muted = mode = 0;
   state = TITLE;
   for (player = 0; player < 4; player++) {
@@ -735,7 +859,13 @@ void play(void) {
     pending = 0;
     int dirty = k || tick == 1 || error == 1 || flash == 1 ||
                 (flash && flash % 4 == 0) ||
-                ((state == PLAY || state == TITLE) && tick % 32 == 0);
+                ((state == PLAY || state == TITLE) &&
+                 tick % (state == TITLE ? 8 : 32) == 0);
+    if (state == HELP) {
+      demo = (demo + 1) % 112;
+      if (demo % 28 == 0)
+        dirty = 1;
+    }
     if ((keys & 240) != (old & 240))
       repeat = 16;
     else if ((keys & 240) && !--repeat) {
