@@ -64,7 +64,19 @@ run(n=75)
 capture('01_title')
 tap(3)
 capture('02_players')
-tap(8)
+def create(slot):
+    tap(8)
+    for _ in range(slot):tap(7)
+    tap(8)
+    tap(3)
+    tap(7)
+    if slot==0:capture('15_color')
+    tap(8)
+    assert memory()[slot*2048+1211]==slot+2
+empty=memory()
+for i in (8,3,8,3,0,2):tap(i)
+assert memory()==empty
+create(0)
 capture('04_modes')
 tap(8)
 assert len(audio)>10
@@ -92,7 +104,10 @@ core.retro_reset()
 run(n=75)
 for i in (3,8,8):tap(i)
 assert memory()==before
-for i in (3,5,8,5,8,5,8):tap(i)
+for i in (3,5,8,5):tap(i)
+create(1)
+tap(5)
+tap(8)
 capture('07_adventure')
 assert memory()[2048]==188 and memory()[:2048]==before[:2048]
 for i in (3,5,8,8,4,7,8):tap(i)
@@ -100,7 +115,10 @@ capture('08_puzzles')
 
 assert field(2048+4+316*2+312)==1
 for slot in (2,3):
-    for i in (3,5,8,5,8,8,8):tap(i)
+    for i in (3,5,8,5):tap(i)
+    create(slot)
+    tap(8)
+    tap(8)
     assert field(slot*2048+284)>0
 assert memory()[:2048]==before[:2048]
 for i in (3,5,8):tap(i)
@@ -110,6 +128,7 @@ for slot in (3,0,1,2):
     base=slot*2048
     old=memory()[base:base+1200]
     tap(2)
+    tap(0)
     for i in range(10):
         tap(8)
         tap(7)
@@ -119,6 +138,7 @@ for slot in (3,0,1,2):
     tap(5)
     tap(8)
     tap(3)
+    tap(8)
     assert memory()[base:base+1200]==old
     assert memory()[base+1201:base+1211]==b'ABCDEFGHIK'
     tap(5)
@@ -127,6 +147,8 @@ run(n=75)
 tap(3)
 tap(2)
 tap(3)
+tap(8)
+assert memory()[1211]==2
 assert memory()[1201:1211]==b'ABCDEFGHIK'
 
 # Set up the last placement of stage 24 in isolated libretro SRAM.

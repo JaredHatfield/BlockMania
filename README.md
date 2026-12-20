@@ -6,7 +6,7 @@ A Game Boy Advance puzzle cartridge set at a lighthouse harbor. Play in landscap
 
 ## Play
 
-Press Start, choose a slot, then press A. On the records screen, Select edits a name of up to ten characters. Move around the keyboard with the D-pad, type with A and delete with B. Start saves, Select cancels. Saving an empty name restores the numbered label.
+Press Start and choose an empty slot with A. Use the D-pad and A to type a name of one to ten characters. B deletes. Press Start to choose a favorite color, then A to save. Select cancels without creating a player. On an existing slot, A plays and Select edits the name and color. The color appears on the records screen, mode menu and score panel.
 
 | Button | In play |
 | --- | --- |
@@ -35,7 +35,7 @@ Opening patterns follow [reports of both empty and prefilled starts](https://www
 
 The target is an ARM7TDMI GBA with SRAM save support. [GBATEK](https://www.akkit.org/info/gbatek.htm) describes the byte-wide SRAM bus and optional cartridge clock. BlockMania uses no cartridge clock. Before release, check the boot logo, stereo sound, button repeat and persistent saves after a power cycle on physical hardware.
 
-The cartridge follows the Minerite project structure. The implementation plan separates rules and challenge generation in `src/game.h`, controls, bytewise SRAM, PSG sound and Mode 4 drawing in `src/main.c`, and indexed art generation in `scripts/art.py`. The ARM entry point and linker script keep assets in ROM and mutable state in EWRAM. Each slot reserves 2048 bytes. Version 1 stores a checksummed payload at byte 4 and a separate name record at byte 1200.
+The cartridge follows the Minerite project structure. The implementation plan separates rules and challenge generation in `src/game.h`, controls, bytewise SRAM, PSG sound and Mode 4 drawing in `src/main.c`, and indexed art generation in `scripts/art.py`. The ARM entry point and linker script keep assets in ROM and mutable state in EWRAM. Each slot reserves 2048 bytes. Version 1 stores a checksummed payload at byte 4 and a separate name and color record at byte 1200.
 
 ## Development
 

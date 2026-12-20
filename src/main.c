@@ -67,12 +67,25 @@ typedef struct {
 static Player players[4];
 static int mode, puzzle;
 static int state, player, tick, flash, error, back, choice, muted;
-enum { TITLE, PICK, PLAY, HELP, PAUSE, OVER, MODE, WON, CONFIRM, CARD, EDIT };
+enum {
+  TITLE,
+  PICK,
+  PLAY,
+  HELP,
+  PAUSE,
+  OVER,
+  MODE,
+  WON,
+  CONFIRM,
+  CARD,
+  EDIT,
+  COLOR
+};
 #define profile players[player]
 #define P profile.modes[mode]
 #define G P.run
 static char names[4][11], draft[11];
-static int cursor, length;
+static int cursor, length, favorite[4], paint;
 static const char keyboard[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.- ?";
 static void name_save(int write) {
   volatile uint8_t *ram = (volatile uint8_t *)0xe000000 + player * 2048 + 1200;
@@ -87,14 +100,13 @@ static void name_save(int write) {
     }
   }
   names[player][10] = 0;
-  if (write)
+  if (write) {
+    ram[11] = favorite[player];
     ram[0] = 0x4e;
+  } else
+    favorite[player] = (ram[11] >= 1 && ram[11] <= 6) ? ram[11] : player + 1;
 }
-static const char *display_name(int i) {
-  static const char *defaults[] = {"PLAYER 1", "PLAYER 2", "PLAYER 3",
-                                   "PLAYER 4"};
-  return names[i][0] ? names[i] : defaults[i];
-}
+static int accent(void) { return 24 + 4 * (favorite[player] - 1); }
 static void transfer(int write) {
   volatile uint8_t *ram = (volatile uint8_t *)0xe000000 + player * 2048;
   uint8_t *data = (uint8_t *)&profile;
@@ -200,7 +212,7 @@ static void tile(int x, int y, int id) {
 }
 static void board(void) {
   panel(5, 12, 136, 136, 3);
-  panel(146, 12, 89, 136, 3);
+  panel(146, 12, 89, 136, accent());
   int id = G.hand[G.slot], valid = fits(&G, id, G.x, G.y);
   const Shape *s = &shapes[id];
   for (int j = 0; j < 8; j++)
@@ -315,7 +327,22 @@ static void draw(void) {
         rect(x, y + 6, 7, 1, cursor == i ? 0 : 6);
     }
     centered(121, "A TYPE   B DELETE", 6);
-    centered(136, "START SAVE  SELECT EXIT", 4);
+    centered(136, length ? "START NEXT  SELECT EXIT" : "ENTER A NAME",
+             length ? 4 : 5);
+  } else if (state == COLOR) {
+    panel(14, 15, 212, 130, 3);
+    centered(28, "FAVORITE COLOR", 5);
+    centered(48, draft, 24 + 4 * (paint - 1));
+    for (int i = 1; i <= 6; i++) {
+      int x = 26 + (i - 1) * 33;
+      if (i == paint)
+        panel(x - 5, 65, 25, 25, 5);
+      tile(x, 70, i);
+    }
+    const char *colors[] = {"",       "TEAL", "CORAL", "GOLD",
+                            "VIOLET", "BLUE", "LIME"};
+    centered(100, colors[paint], 24 + 4 * (paint - 1));
+    centered(123, "A SAVE   B BACK", 4);
   } else if (state == PICK) {
     panel(3, 12, 234, 136, 3);
     centered(21, "CLASSIC RECORDS", 5);
@@ -326,16 +353,22 @@ static void draw(void) {
       int y = 55 + i * 19;
       if (i == player)
         rect(8, y - 4, 224, 15, 2);
-      tile(10, y - 4, i + 1);
-      label(28, y, display_name(i), i == player ? 5 : 4);
+      if (!names[i][0]) {
+        panel(10, y - 4, 15, 15, 3);
+        label(28, y, "EMPTY", i == player ? 4 : 20);
+        continue;
+      }
+      tile(10, y - 4, favorite[i]);
+      label(28, y, names[i], i == player ? 5 : 4);
       digits(159, y,
              players[i].modes[0].active ? players[i].modes[0].run.score : 0, 6);
       digits(227, y, players[i].modes[0].best, 5);
     }
-    centered(132, "A PLAY   SELECT RENAME", 4);
+    centered(132, names[player][0] ? "A PLAY   SELECT EDIT" : "A CREATE PLAYER",
+             4);
   } else if (state == MODE) {
     panel(16, 10, 208, 140, 3);
-    centered(19, display_name(player), 5);
+    centered(19, names[player], accent());
     const char *names[] = {"CLASSIC", "ADVENTURE", "PUZZLES"};
     for (int i = 0; i < 3; i++) {
       int y = 39 + 20 * i;
@@ -470,22 +503,49 @@ static void input(int k) {
       state = PICK;
       return;
     }
-    if (k & B && length)
-      draft[--length] = 0;
+    if (k & B) {
+      if (length)
+        draft[--length] = 0;
+      else
+        state = PICK;
+    }
     if (k & A && length < 10 && (cursor != 38 || length))
       draft[length++] = keyboard[cursor];
     if (k & START) {
       while (length && draft[length - 1] == ' ')
         length--;
+      if (length) {
+        draft[length] = 0;
+        paint = favorite[player];
+        state = COLOR;
+      }
+    }
+    return;
+  }
+  if (state == COLOR) {
+    paint = (paint + 5 + dx + dy) % 6 + 1;
+    if (k & B) {
+      state = EDIT;
+      return;
+    }
+    if (k & SELECT) {
+      state = PICK;
+      return;
+    }
+    if (k & (A | START)) {
+      int creating = !names[player][0];
       for (int i = 0; i < 10; i++)
         names[player][i] = i < length ? draft[i] : 0;
+      favorite[player] = paint;
       name_save(1);
-      state = PICK;
+      state = creating ? MODE : PICK;
+      mode = 0;
+      puzzle = profile.puzzle ? profile.puzzle : 1;
     }
     return;
   }
   if (state == PICK) {
-    if (k & SELECT) {
+    if ((k & SELECT) || (!names[player][0] && (k & (A | START)))) {
       length = cursor = 0;
       while (length < 10 && names[player][length]) {
         draft[length] = names[player][length];
